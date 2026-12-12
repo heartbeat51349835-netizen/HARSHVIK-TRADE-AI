@@ -107,20 +107,24 @@ for (const pf of phpFiles) {
 }
 
 console.log('\n4. Verifying MessageCentral VerifyNow OTP Integration...');
-check('Migration 001_messagecentral_otp.sql exists', () => {
+check('Migration 001_messagecentral_otp.sql is MySQL 8.0+ compatible', () => {
   const mig = fs.readFileSync(path.join(root, 'database/migrations/001_messagecentral_otp.sql'), 'utf8');
   assert.ok(mig.includes('verification_id') && mig.includes('provider'));
+  assert.ok(!/ADD\s+(COLUMN|INDEX)\s+IF\s+NOT\s+EXISTS/i.test(mig), 'MariaDB-only IF NOT EXISTS syntax breaks MySQL 8.0');
+  assert.ok(mig.includes('INFORMATION_SCHEMA.COLUMNS'));
 });
 check('Schema otp_verifications includes provider & verification_id', () => {
   const schema = fs.readFileSync(path.join(root, 'database/schema.sql'), 'utf8');
   assert.ok(schema.includes('`verification_id`') && schema.includes('`provider`'));
 });
-check('SmsOtpService uses MessageCentral VerifyNow and removes Fast2SMS', () => {
+check('SmsOtpService extracts data.authToken, ensures schema, and removes Fast2SMS', () => {
   const svc = fs.readFileSync(path.join(root, 'services/SmsOtpService.php'), 'utf8');
   assert.ok(!/fast2sms/i.test(svc), 'Fast2SMS reference still present');
   assert.ok(svc.includes('/auth/v1/authentication/token'));
   assert.ok(svc.includes('/verification/v3/send'));
   assert.ok(svc.includes('/verification/v3/validateOtp'));
+  assert.ok(svc.includes("['data']['authToken']"));
+  assert.ok(svc.includes('ensureOtpSchema'));
   assert.ok(svc.includes('base64_encode'));
 });
 check('.env.example includes MessageCentral placeholders without secrets', () => {

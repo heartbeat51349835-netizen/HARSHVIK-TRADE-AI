@@ -201,9 +201,13 @@ class SmsOtpService
         }
 
         $decoded = $resp['json'];
-        $token = $decoded['token'] ?? ($decoded['data']['token'] ?? '');
-        if (!is_string($token) || $token === '') {
-            Response::error('MessageCentral authentication response missing token.', 502, 'OTP_AUTH_FAILED');
+        $statusCode = (int)($decoded['status'] ?? ($decoded['responseCode'] ?? 200));
+        $token = $decoded['data']['authToken']
+            ?? ($decoded['authToken']
+            ?? ($decoded['token']
+            ?? ($decoded['data']['token'] ?? '')));
+        if ($statusCode !== 200 || !is_string($token) || $token === '') {
+            Response::error('MessageCentral authentication response missing authToken.', 502, 'OTP_AUTH_FAILED');
         }
 
         self::writeCachedToken($token);
@@ -276,9 +280,9 @@ class SmsOtpService
             'Accept: application/json',
         ];
 
-        $resp = self::httpRequest('POST', $urlPost, $headers);
+        $resp = self::httpRequest('GET', $urlGet, $headers);
         if ($resp['http_code'] === 405 || $resp['http_code'] === 404) {
-            $resp = self::httpRequest('GET', $urlGet, $headers);
+            $resp = self::httpRequest('POST', $urlPost, $headers);
         }
 
         // Auto-refresh expired token and retry once
@@ -289,9 +293,9 @@ class SmsOtpService
                 'authToken: ' . $token,
                 'Accept: application/json',
             ];
-            $resp = self::httpRequest('POST', $urlPost, $headers);
+            $resp = self::httpRequest('GET', $urlGet, $headers);
             if ($resp['http_code'] === 405 || $resp['http_code'] === 404) {
-                $resp = self::httpRequest('GET', $urlGet, $headers);
+                $resp = self::httpRequest('POST', $urlPost, $headers);
             }
         }
 
@@ -304,11 +308,12 @@ class SmsOtpService
             return false;
         }
 
-        $outerCode = (int)($json['responseCode'] ?? 0);
+        $outerCode = (int)($json['responseCode'] ?? ($json['status'] ?? 0));
         $innerCode = (int)($json['data']['responseCode'] ?? $outerCode);
-        $status = strtoupper((string)($json['data']['verificationStatus'] ?? ''));
+        $status = strtoupper((string)($json['data']['verificationStatus'] ?? ($json['verificationStatus'] ?? '')));
+        $errMsg = $json['data']['errorMessage'] ?? null;
 
-        if ($resp['http_code'] === 200 && $outerCode === 200 && $innerCode === 200) {
+        if ($resp['http_code'] === 200 && $outerCode === 200 && $innerCode === 200 && empty($errMsg)) {
             if ($status === '' || $status === 'VERIFICATION_COMPLETED') {
                 return true;
             }
@@ -426,17 +431,23 @@ class SmsOtpService
         }
         $checked = true;
         try {
-            $col = Database::fetchOne("SHOW COLUMNS FROM otp_verifications LIKE 'verification_id'");
-            if ($col === null) {
+            if (Database::fetchOne("SHOW COLUMNS FROM otp_verifications LIKE 'provider'") === null) {
                 Database::execute(
-                    "ALTER TABLE `otp_verifications`
-                     ADD COLUMN `provider` VARCHAR(32) NOT NULL DEFAULT 'messagecentral' AFTER `purpose`,
-                     ADD COLUMN `verification_id` VARCHAR(128) NULL AFTER `provider`,
-                     ADD INDEX `idx_otp_verification_id` (`verification_id`)"
+                    "ALTER TABLE `otp_verifications` ADD COLUMN `provider` VARCHAR(32) NOT NULL DEFAULT 'messagecentral' AFTER `purpose`"
+                );
+            }
+            if (Database::fetchOne("SHOW COLUMNS FROM otp_verifications LIKE 'verification_id'") === null) {
+                Database::execute(
+                    "ALTER TABLE `otp_verifications` ADD COLUMN `verification_id` VARCHAR(128) NULL AFTER `provider`"
+                );
+            }
+            if (Database::fetchOne("SHOW INDEX FROM otp_verifications WHERE Key_name = 'idx_otp_verification_id'") === null) {
+                Database::execute(
+                    "ALTER TABLE `otp_verifications` ADD INDEX `idx_otp_verification_id` (`verification_id`)"
                 );
             }
         } catch (Throwable $e) {
-            // Do not expose internal DB errors; surface cleanly on insert if ALTER lacks privilege
+            // Do not expose internal DB errors; surface cleanly if ALTER lacks privilege
         }
     }
 
