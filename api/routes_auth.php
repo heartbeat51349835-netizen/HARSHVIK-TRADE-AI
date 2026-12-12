@@ -203,7 +203,8 @@ function handle_auth_routes(string $method, string $route): bool
         $ip = Security::getClientIp();
         Security::enforceRateLimit('admin_init_' . $ip, 5, 900);
 
-        $config = require dirname(__DIR__) . '/config/config.php';
+        require_once dirname(__DIR__) . '/config/config.php';
+        $config = hv_config();
         $appKey = $config['app']['key'];
         if ($appKey === '' || $appKey === 'change-this-fallback-dev-key-in-env' || strlen($appKey) < 24) {
             Response::error('Configure a strong APP_KEY (>= 24 chars) in server .env before initializing Super Admin.', 503, 'APP_KEY_NOT_SET');
@@ -282,7 +283,8 @@ function handle_auth_routes(string $method, string $route): bool
 
     // --- Auth Provider Status (for UI) ---
     if ($route === 'auth/providers' && $method === 'GET') {
-        $config = require dirname(__DIR__) . '/config/config.php';
+        require_once dirname(__DIR__) . '/config/config.php';
+        $config = hv_config();
         Response::success([
             'google_configured' => GoogleOAuthService::isConfigured(),
             'sms_configured' => SmsOtpService::isConfigured($config['sms']),

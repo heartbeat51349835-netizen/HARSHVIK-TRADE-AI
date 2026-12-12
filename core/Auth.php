@@ -13,7 +13,8 @@ class Auth
 
     public static function createSession(int $userId, string $provider): array
     {
-        $config = require dirname(__DIR__) . '/config/config.php';
+        require_once dirname(__DIR__) . '/config/config.php';
+        $config = hv_config();
         $rawToken = bin2hex(random_bytes(32));
         $tokenHash = hash('sha256', $rawToken);
         $csrfToken = bin2hex(random_bytes(32));

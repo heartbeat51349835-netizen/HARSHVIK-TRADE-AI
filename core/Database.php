@@ -12,7 +12,8 @@ class Database
     public static function getConnection(): PDO
     {
         if (self::$instance === null) {
-            $config = require dirname(__DIR__) . '/config/config.php';
+            require_once dirname(__DIR__) . '/config/config.php';
+            $config = hv_config();
             $db = $config['db'];
             $dsn = sprintf(
                 'mysql:host=%s;port=%s;dbname=%s;charset=%s',

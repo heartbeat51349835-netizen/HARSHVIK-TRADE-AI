@@ -24,7 +24,8 @@ function handle_ai_routes(string $method, string $route): bool
             Response::error('Please upload a chart screenshot (PNG, JPG, JPEG, or WEBP).', 422, 'MISSING_IMAGE');
         }
 
-        $config = require dirname(__DIR__) . '/config/config.php';
+        require_once dirname(__DIR__) . '/config/config.php';
+        $config = hv_config();
         $meta = Security::validateChartUpload($_FILES['chart_image'], $config['app']['max_upload_bytes']);
 
         $market = Security::sanitizeText($_POST['market_code'] ?? 'FOREX', 32);
@@ -127,7 +128,8 @@ function handle_ai_routes(string $method, string $route): bool
             Response::error('Maximum 5 timeframes per Multi-Timeframe analysis.', 422, 'MTF_MAX_FIVE');
         }
 
-        $config = require dirname(__DIR__) . '/config/config.php';
+        require_once dirname(__DIR__) . '/config/config.php';
+        $config = hv_config();
         $chartItems = [];
         $count = count($_FILES['charts']['name']);
         for ($i = 0; $i < $count; $i++) {

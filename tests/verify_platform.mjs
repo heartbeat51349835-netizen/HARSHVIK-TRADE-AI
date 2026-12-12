@@ -135,5 +135,14 @@ check('.env.example includes MessageCentral placeholders without secrets', () =>
   assert.ok(envEx.includes('MESSAGECENTRAL_EMAIL=\n') || envEx.includes('MESSAGECENTRAL_EMAIL=\r\n'));
   assert.ok(envEx.includes('MESSAGECENTRAL_BASE_URL=https://cpaas.messagecentral.com'));
 });
+check('config/config.php guards hv_load_env and no bare require config.php exists', () => {
+  const cfg = fs.readFileSync(path.join(root, 'config/config.php'), 'utf8');
+  assert.ok(cfg.includes("function_exists('hv_load_env')"));
+  assert.ok(cfg.includes("function_exists('hv_config')"));
+  for (const pf of phpFiles) {
+    const src = fs.readFileSync(path.join(root, pf), 'utf8');
+    assert.ok(!/\brequire\s+[^;]*config\/config\.php/.test(src), `Bare require config/config.php in ${pf}`);
+  }
+});
 
 console.log(`\nALL ${passed} VERIFICATION CHECKS PASSED.`);

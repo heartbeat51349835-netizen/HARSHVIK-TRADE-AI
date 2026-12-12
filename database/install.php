@@ -12,7 +12,8 @@ if (php_sapi_name() !== 'cli') {
     exit('CLI execution only.');
 }
 
-$config = require dirname(__DIR__) . '/config/config.php';
+require_once dirname(__DIR__) . '/config/config.php';
+$config = hv_config();
 $db = $config['db'];
 
 try {

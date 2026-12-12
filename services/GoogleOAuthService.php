@@ -9,14 +9,16 @@ class GoogleOAuthService
 {
     public static function isConfigured(): bool
     {
-        $config = require dirname(__DIR__) . '/config/config.php';
+        require_once dirname(__DIR__) . '/config/config.php';
+        $config = hv_config();
         $g = $config['google'];
         return !empty($g['client_id']) && !empty($g['client_secret']) && !empty($g['redirect_uri']);
     }
 
     public static function getAuthorizationUrl(string $state): string
     {
-        $config = require dirname(__DIR__) . '/config/config.php';
+        require_once dirname(__DIR__) . '/config/config.php';
+        $config = hv_config();
         $g = $config['google'];
         $params = [
             'client_id' => $g['client_id'],
@@ -32,7 +34,8 @@ class GoogleOAuthService
 
     public static function exchangeCodeForProfile(string $code): array
     {
-        $config = require dirname(__DIR__) . '/config/config.php';
+        require_once dirname(__DIR__) . '/config/config.php';
+        $config = hv_config();
         $g = $config['google'];
 
         $ch = curl_init('https://oauth2.googleapis.com/token');

@@ -11,7 +11,8 @@ class OpenAIService
 {
     public static function isConfigured(): bool
     {
-        $config = require dirname(__DIR__) . '/config/config.php';
+        require_once dirname(__DIR__) . '/config/config.php';
+        $config = hv_config();
         return !empty($config['openai']['api_key']);
     }
 
@@ -392,7 +393,8 @@ class OpenAIService
 
     private static function callOpenAIChat(array $payload): array
     {
-        $config = require dirname(__DIR__) . '/config/config.php';
+        require_once dirname(__DIR__) . '/config/config.php';
+        $config = hv_config();
         $apiKey = $config['openai']['api_key'];
         $url = $config['openai']['base_url'] . '/chat/completions';
 

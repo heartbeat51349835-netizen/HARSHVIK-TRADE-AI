@@ -16,7 +16,8 @@ class SmsOtpService
     public static function isConfigured(?array $sms = null): bool
     {
         if ($sms === null) {
-            $config = require dirname(__DIR__) . '/config/config.php';
+            require_once dirname(__DIR__) . '/config/config.php';
+            $config = hv_config();
             $sms = $config['sms'];
         }
 
@@ -34,7 +35,8 @@ class SmsOtpService
 
     public static function sendOtp(string $phoneE164, string $purpose): array
     {
-        $config = require dirname(__DIR__) . '/config/config.php';
+        require_once dirname(__DIR__) . '/config/config.php';
+        $config = hv_config();
         $sms = $config['sms'];
         $ip = Security::getClientIp();
 
@@ -132,7 +134,8 @@ class SmsOtpService
             if ($verificationId === '') {
                 return false;
             }
-            $config = require dirname(__DIR__) . '/config/config.php';
+            require_once dirname(__DIR__) . '/config/config.php';
+            $config = hv_config();
             $verified = self::verifyViaMessageCentral($config['sms'], $verificationId, trim($otpCode));
             if (!$verified) {
                 return false;

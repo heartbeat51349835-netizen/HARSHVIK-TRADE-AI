@@ -11,7 +11,8 @@ class MarketDataService
 {
     public static function getLiveQuotes(array $symbols): array
     {
-        $config = require dirname(__DIR__) . '/config/config.php';
+        require_once dirname(__DIR__) . '/config/config.php';
+        $config = hv_config();
         $tdKey = $config['market_data']['twelve_data_key'];
         $fhKey = $config['market_data']['finnhub_key'];
 
@@ -64,7 +65,8 @@ class MarketDataService
 
     public static function getScannerResults(array $filters): array
     {
-        $config = require dirname(__DIR__) . '/config/config.php';
+        require_once dirname(__DIR__) . '/config/config.php';
+        $config = hv_config();
         $tdKey = $config['market_data']['twelve_data_key'];
 
         if ($tdKey === '') {
@@ -122,7 +124,8 @@ class MarketDataService
 
     public static function getEconomicCalendar(): array
     {
-        $config = require dirname(__DIR__) . '/config/config.php';
+        require_once dirname(__DIR__) . '/config/config.php';
+        $config = hv_config();
         $teKey = $config['market_data']['trading_economics_key'];
         $fhKey = $config['market_data']['finnhub_key'];
 

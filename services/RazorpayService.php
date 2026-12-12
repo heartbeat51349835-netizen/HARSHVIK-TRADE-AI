@@ -9,13 +9,15 @@ class RazorpayService
 {
     public static function isConfigured(): bool
     {
-        $config = require dirname(__DIR__) . '/config/config.php';
+        require_once dirname(__DIR__) . '/config/config.php';
+        $config = hv_config();
         return !empty($config['razorpay']['key_id']) && !empty($config['razorpay']['key_secret']);
     }
 
     public static function createOrder(float $amountInr, string $receiptId, array $notes = []): array
     {
-        $config = require dirname(__DIR__) . '/config/config.php';
+        require_once dirname(__DIR__) . '/config/config.php';
+        $config = hv_config();
         $rzp = $config['razorpay'];
 
         if (!self::isConfigured()) {
@@ -68,7 +70,8 @@ class RazorpayService
 
     public static function verifySignature(string $orderId, string $paymentId, string $signature): bool
     {
-        $config = require dirname(__DIR__) . '/config/config.php';
+        require_once dirname(__DIR__) . '/config/config.php';
+        $config = hv_config();
         $secret = $config['razorpay']['key_secret'];
         if ($secret === '') {
             return false;
@@ -79,7 +82,8 @@ class RazorpayService
 
     public static function verifyWebhookSignature(string $rawBody, string $headerSignature): bool
     {
-        $config = require dirname(__DIR__) . '/config/config.php';
+        require_once dirname(__DIR__) . '/config/config.php';
+        $config = hv_config();
         $secret = $config['razorpay']['webhook_secret'];
         if ($secret === '' || $headerSignature === '') {
             return false;
