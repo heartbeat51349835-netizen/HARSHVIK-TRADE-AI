@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Contact — HARSHVIK AI</title>
+  <link rel="stylesheet" href="/assets/css/theme.css" />
+</head>
+<body>
+  <div id="hv-public-header"></div>
+  <main class="hv-container" style="padding-top:48px;">
+    <div class="hv-grid-asymmetric" style="gap:28px;">
+      <div class="hv-card">
+        <div class="hv-badge" style="margin-bottom:10px;">Support & Institutional Inquiries</div>
+        <h1 style="margin:0 0 8px; font-size:28px;">Contact HARSHVIK AI</h1>
+        <p style="color:var(--text-secondary); margin:0 0 20px;">Questions regarding subscriptions, Razorpay billing, API setup, or enterprise desk access? Send us a message.</p>
+        <form id="contact-form" style="display:flex; flex-direction:column; gap:14px;">
+          <div class="hv-grid-2">
+            <div class="hv-field"><label class="hv-micro-label">Full Name</label><input required id="c-name" class="hv-input" placeholder="Your name" /></div>
+            <div class="hv-field"><label class="hv-micro-label">Email Address</label><input required id="c-email" type="email" class="hv-input" placeholder="you@domain.com" /></div>
+          </div>
+          <div class="hv-grid-2">
+            <div class="hv-field"><label class="hv-micro-label">Phone (Optional)</label><input id="c-phone" class="hv-input" placeholder="+91..." /></div>
+            <div class="hv-field"><label class="hv-micro-label">Subject</label><input required id="c-subject" class="hv-input" placeholder="Billing / Technical / Partnership" /></div>
+          </div>
+          <div class="hv-field"><label class="hv-micro-label">Message</label><textarea required id="c-msg" class="hv-textarea" placeholder="Describe your inquiry..."></textarea></div>
+          <button type="submit" class="btn btn-primary">Send Inquiry</button>
+          <div id="c-status" style="font-size:13px;"></div>
+        </form>
+      </div>
+
+      <div class="hv-card" style="height:fit-content;">
+        <div class="hv-micro-label" style="margin-bottom:10px;">Direct Channels</div>
+        <div style="display:flex; flex-direction:column; gap:14px; color:var(--text-secondary);">
+          <div><strong style="color:var(--text-primary); display:block;">Support Email</strong>support@harshvik.ai</div>
+          <div><strong style="color:var(--text-primary); display:block;">Target Region</strong>India (NSE / BSE / MCX / Global FX & Crypto)</div>
+          <div><strong style="color:var(--text-primary); display:block;">Response Hours</strong>Mon–Sat, 09:00–20:00 IST</div>
+        </div>
+      </div>
+    </div>
+  </main>
+  <div id="hv-public-footer"></div>
+  <script src="/assets/js/public-shell.js"></script>
+  <script src="/assets/js/api.js"></script>
+  <script>
+    document.getElementById('contact-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const out = document.getElementById('c-status');
+      try {
+        const res = await HVApi.post('contact', {
+          name: document.getElementById('c-name').value,
+          email: document.getElementById('c-email').value,
+          phone: document.getElementById('c-phone').value,
+          subject: document.getElementById('c-subject').value,
+          message: document.getElementById('c-msg').value,
+        });
+        out.style.color = 'var(--bullish)';
+        out.textContent = res.message;
+        e.target.reset();
+      } catch (err) {
+        out.style.color = 'var(--bearish)';
+        out.textContent = err.message;
+      }
+    });
+  </script>
+</body>
+</html>

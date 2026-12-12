@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Administrator Login — HARSHVIK AI</title>
+  <link rel="stylesheet" href="/assets/css/theme.css" />
+</head>
+<body>
+  <div id="hv-public-header"></div>
+  <main class="hv-container" style="padding: 64px 14px; max-width:440px;">
+    <div class="hv-card" style="border-color:var(--border-strong);">
+      <div class="hv-badge hv-badge-warning" style="margin-bottom:10px;">Restricted Role-Based Access</div>
+      <h1 style="margin:0 0 6px; font-size:24px;">Admin Control Portal</h1>
+      <p style="color:var(--text-secondary); margin:0 0 20px; font-size:13px;">Separate authenticated login for Super Admin and Platform Administrators.</p>
+
+      <form id="admin-init-form" style="display:none; flex-direction:column; gap:12px; margin-bottom:18px; padding-bottom:18px; border-bottom:1px solid var(--border-subtle);">
+        <div class="hv-banner hv-banner-paid" style="font-size:12px;">First-time server setup: Set your Super Admin password using the <code>APP_KEY</code> from your Hostinger <code>.env</code> file.</div>
+        <div class="hv-field">
+          <label class="hv-micro-label">Server APP_KEY (from .env)</label>
+          <input id="init-key" type="password" class="hv-input" placeholder="Paste APP_KEY from server .env" required />
+        </div>
+        <div class="hv-field">
+          <label class="hv-micro-label">New Super Admin Password (min 12 chars)</label>
+          <input id="init-pass" type="password" minlength="12" class="hv-input" placeholder="Create strong password" required />
+        </div>
+        <button type="submit" class="btn btn-primary">Initialize Super Admin</button>
+        <div id="init-msg" style="font-size:13px;"></div>
+      </form>
+
+      <form id="admin-login-form" style="display:flex; flex-direction:column; gap:14px;">
+        <div class="hv-field">
+          <label class="hv-micro-label">Admin Username or Email</label>
+          <input id="adm-id" class="hv-input" placeholder="admin@harshvik.ai" required />
+        </div>
+        <div class="hv-field">
+          <label class="hv-micro-label">Password</label>
+          <input id="adm-pass" type="password" class="hv-input" placeholder="••••••••••••" required />
+        </div>
+        <button type="submit" class="btn btn-primary">Authenticate Administrator</button>
+        <div id="adm-msg" style="font-size:13px;"></div>
+      </form>
+    </div>
+  </main>
+  <div id="hv-public-footer"></div>
+  <script src="/assets/js/public-shell.js"></script>
+  <script src="/assets/js/api.js"></script>
+  <script>
+    (async () => {
+      try {
+        const res = await HVApi.get('auth/admin/status');
+        if (res.data && res.data.initialized === false) {
+          document.getElementById('admin-init-form').style.display = 'flex';
+        }
+      } catch {}
+    })();
+
+    document.getElementById('admin-init-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const msg = document.getElementById('init-msg');
+      try {
+        const res = await HVApi.post('auth/admin/initialize', {
+          setup_key: document.getElementById('init-key').value,
+          password: document.getElementById('init-pass').value,
+        });
+        msg.style.color = 'var(--bullish)';
+        msg.textContent = res.message;
+        setTimeout(() => { document.getElementById('admin-init-form').style.display = 'none'; }, 1200);
+      } catch (err) {
+        msg.style.color = 'var(--bearish)';
+        msg.textContent = err.message;
+      }
+    });
+
+    document.getElementById('admin-login-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const msg = document.getElementById('adm-msg');
+      try {
+        const res = await HVApi.post('auth/admin/login', {
+          identifier: document.getElementById('adm-id').value,
+          password: document.getElementById('adm-pass').value,
+        });
+        window.location.href = res.data.redirect || '/admin/';
+      } catch (err) {
+        msg.style.color = 'var(--bearish)';
+        msg.textContent = err.message;
+      }
+    });
+  </script>
+</body>
+</html>

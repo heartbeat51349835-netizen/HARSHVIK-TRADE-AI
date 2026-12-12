@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Admin Control Center — HARSHVIK AI</title>
+  <link rel="stylesheet" href="/assets/css/theme.css" />
+</head>
+<body>
+  <header class="hv-topbar">
+    <div class="hv-flex-center">
+      <button type="button" class="btn btn-secondary btn-sm hv-mobile-toggle" onclick="document.getElementById('adm-sidebar').classList.toggle('open')">☰</button>
+      <a href="/admin/" class="hv-brand">
+        <span class="hv-brand-mark">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="2.4">
+            <path d="M4 18V6M4 12h8M12 6v12M16 14l4-8 4 8" />
+          </svg>
+        </span>
+        <span>HARSHVIK ADMIN</span>
+      </a>
+    </div>
+
+    <div class="hv-topbar-actions">
+      <label class="hv-badge" style="cursor:pointer;">
+        <input type="checkbox" id="testing-mode-toggle" /> Testing Mode
+      </label>
+      <a href="/dashboard/" class="btn btn-secondary btn-sm">Preview Customer UI</a>
+      <button class="btn btn-primary btn-sm" onclick="HVAdmin.go('ai-config')">AI Engine</button>
+      <button class="btn btn-danger btn-sm" onclick="HVAdmin.logout()">Logout</button>
+    </div>
+  </header>
+
+  <div class="hv-shell">
+    <aside id="adm-sidebar" class="hv-sidebar">
+      <div class="hv-sidebar-group">Executive</div>
+      <button class="hv-sidebar-item active" data-view="overview" onclick="HVAdmin.go('overview')">Admin Overview</button>
+      <button class="hv-sidebar-item" data-view="testing" onclick="HVAdmin.go('testing')">Admin Testing Mode</button>
+
+      <div class="hv-sidebar-group">AI Instruction Engine</div>
+      <button class="hv-sidebar-item" data-view="ai-config" onclick="HVAdmin.go('ai-config')">AI & Methodology Config</button>
+      <button class="hv-sidebar-item" data-view="concepts" onclick="HVAdmin.go('concepts')">Trading Concepts (31)</button>
+      <button class="hv-sidebar-item" data-view="markets" onclick="HVAdmin.go('markets')">Markets & Timeframes</button>
+      <button class="hv-sidebar-item" data-view="prompts" onclick="HVAdmin.go('prompts')">Prompt Version Control</button>
+
+      <div class="hv-sidebar-group">Customers & Revenue</div>
+      <button class="hv-sidebar-item" data-view="users" onclick="HVAdmin.go('users')">Customers & Free Trials</button>
+      <button class="hv-sidebar-item" data-view="monetization" onclick="HVAdmin.go('monetization')">Plans & Feature Pricing</button>
+      <button class="hv-sidebar-item" data-view="payments" onclick="HVAdmin.go('payments')">Payment Management</button>
+
+      <div class="hv-sidebar-group">Telemetry & Governance</div>
+      <button class="hv-sidebar-item" data-view="api-usage" onclick="HVAdmin.go('api-usage')">API Usage & Costs</button>
+      <button class="hv-sidebar-item" data-view="analyses" onclick="HVAdmin.go('analyses')">Global Analysis History</button>
+      <button class="hv-sidebar-item" data-view="settings" onclick="HVAdmin.go('settings')">Website Settings</button>
+      <button class="hv-sidebar-item" data-view="audit" onclick="HVAdmin.go('audit')">Security & Audit Logs</button>
+    </aside>
+
+    <main id="adm-main" class="hv-main">
+      <div class="hv-card"><div class="hv-micro-label">Authenticating Administrator...</div></div>
+    </main>
+  </div>
+
+  <script src="/assets/js/api.js"></script>
+  <script src="/assets/js/admin.js"></script>
+</body>
+</html>

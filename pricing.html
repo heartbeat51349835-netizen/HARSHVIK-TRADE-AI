@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Pricing & Plans — HARSHVIK AI</title>
+  <link rel="stylesheet" href="/assets/css/theme.css" />
+</head>
+<body>
+  <div id="hv-public-header"></div>
+  <main class="hv-container" style="padding-top:48px;">
+    <div style="text-align:center; max-width:680px; margin:0 auto 36px;">
+      <div class="hv-badge hv-badge-bullish" style="margin-bottom:12px;">First-Time Free Usage + Flexible Subscriptions</div>
+      <h1 style="font-size:38px; margin:0 0 12px; letter-spacing:-0.02em;">Transparent Pricing for Serious Traders</h1>
+      <p style="color:var(--text-secondary);">Start with one free successful use on every eligible feature. Subscribe monthly or unlock individual features via Razorpay.</p>
+    </div>
+
+    <div id="plans-grid" class="hv-grid-4" style="margin-bottom:44px;">
+      <div class="hv-card"><div class="hv-micro-label">Loading live pricing...</div></div>
+    </div>
+
+    <div class="hv-card">
+      <div class="hv-flex-between" style="margin-bottom:16px;">
+        <div>
+          <h2 style="margin:0 0 4px; font-size:20px;">Pay-Per-Feature Pricing (After 1st Free Use)</h2>
+          <div style="color:var(--text-muted); font-size:13px;">Controlled live from the Admin Dashboard</div>
+        </div>
+        <a href="/register.html" class="btn btn-primary btn-sm">Claim Free Trials</a>
+      </div>
+      <div class="hv-table-wrap">
+        <table class="hv-table">
+          <thead><tr><th>Feature</th><th>First Use</th><th>After First Use</th><th>Single-Use Price</th></tr></thead>
+          <tbody id="features-pricing-body"></tbody>
+        </table>
+      </div>
+    </div>
+  </main>
+  <div id="hv-public-footer"></div>
+  <script src="/assets/js/public-shell.js"></script>
+  <script src="/assets/js/api.js"></script>
+  <script>
+    (async function () {
+      try {
+        const res = await HVApi.get('billing/catalog');
+        const plans = res.data.plans || [];
+        const features = res.data.features || [];
+
+        document.getElementById('plans-grid').innerHTML = plans.map(p => `
+          <div class="hv-card" style="display:flex; flex-direction:column; justify-content:space-between; ${p.slug === 'pro' ? 'border-color:#ffffff;' : ''}">
+            <div>
+              <div class="hv-flex-between" style="margin-bottom:10px;">
+                <span class="hv-micro-label">${HVApi.escapeHtml(p.name)}</span>
+                ${p.slug === 'pro' ? '<span class="hv-badge hv-badge-white">Popular</span>' : ''}
+              </div>
+              <div class="hv-metric-value" style="margin-bottom:6px;">
+                ${p.price_inr === 0 ? '₹0' : '₹' + p.price_inr}<span style="font-size:13px; color:var(--text-muted); font-weight:500;">${p.price_inr === 0 ? ' / 1st use' : '/month'}</span>
+              </div>
+              <p style="font-size:12px; color:var(--text-secondary); margin:0 0 14px;">${HVApi.escapeHtml(p.tagline || '')}</p>
+              <ul style="margin:0 0 20px; padding-left:16px; color:var(--text-secondary); font-size:12.5px; line-height:1.7;">
+                ${(p.features || []).map(f => `<li>${HVApi.escapeHtml(f)}</li>`).join('')}
+              </ul>
+            </div>
+            <a href="${p.price_inr === 0 ? '/register.html' : '/dashboard/#subscription'}" class="btn ${p.slug === 'pro' ? 'btn-primary' : 'btn-secondary'}" style="width:100%;">
+              ${p.price_inr === 0 ? 'Start Free Trial' : 'Subscribe'}
+            </a>
+          </div>
+        `).join('');
+
+        document.getElementById('features-pricing-body').innerHTML = features.map(f => `
+          <tr>
+            <td><strong>${HVApi.escapeHtml(f.name)}</strong><div style="font-size:12px; color:var(--text-muted);">${HVApi.escapeHtml(f.description || '')}</div></td>
+            <td><span class="hv-badge hv-badge-bullish">${f.first_use_free ? 'FREE' : 'PAID'}</span></td>
+            <td><span class="hv-badge">PAID / SUBSCRIPTION</span></td>
+            <td class="tabular-nums">₹${f.promo_price_inr ?? f.single_use_price_inr}${f.promo_price_inr ? ` <s style="color:var(--text-muted); font-size:11px;">₹${f.single_use_price_inr}</s>` : ''}</td>
+          </tr>
+        `).join('');
+      } catch (e) {
+        document.getElementById('plans-grid').innerHTML = `<div class="hv-card">Unable to load live pricing (${HVApi.escapeHtml(e.message)}). Ensure MySQL is installed and seeded.</div>`;
+      }
+    })();
+  </script>
+</body>
+</html>

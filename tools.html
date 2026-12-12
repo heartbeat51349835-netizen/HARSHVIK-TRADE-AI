@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Trading Tools — HARSHVIK AI</title>
+  <link rel="stylesheet" href="/assets/css/theme.css" />
+</head>
+<body>
+  <div id="hv-public-header"></div>
+  <main class="hv-container" style="padding-top:48px;">
+    <div class="hv-flex-between" style="margin-bottom:28px;">
+      <div>
+        <div class="hv-badge hv-badge-bullish" style="margin-bottom:10px;">Validated Mathematical Formulas</div>
+        <h1 style="font-size:34px; margin:0 0 8px;">Institutional Trading Calculators</h1>
+        <p style="color:var(--text-secondary); margin:0;">Quick Position Size & Risk/Reward preview below. Sign in to unlock all 8 calculators inside your dashboard.</p>
+      </div>
+      <a href="/dashboard/#tools" class="btn btn-primary">Open Full 8-Tool Suite</a>
+    </div>
+
+    <div class="hv-grid-2">
+      <div class="hv-card">
+        <h3 style="margin:0 0 14px;">Position Size Calculator</h3>
+        <div class="hv-grid-2" style="gap:12px;">
+          <div class="hv-field"><label class="hv-micro-label">Account Balance</label><input id="pub-bal" type="number" class="hv-input" value="100000" /></div>
+          <div class="hv-field"><label class="hv-micro-label">Risk %</label><input id="pub-risk" type="number" step="0.1" class="hv-input" value="1.0" /></div>
+          <div class="hv-field"><label class="hv-micro-label">Entry Price</label><input id="pub-entry" type="number" step="0.0001" class="hv-input" value="1.0850" /></div>
+          <div class="hv-field"><label class="hv-micro-label">Stop Loss</label><input id="pub-sl" type="number" step="0.0001" class="hv-input" value="1.0820" /></div>
+        </div>
+        <button id="pub-calc-ps" class="btn btn-primary" style="margin-top:14px; width:100%;">Calculate Position Size</button>
+        <div id="pub-ps-out" style="margin-top:14px; padding:12px; border-radius:8px; background:var(--bg-canvas); border:1px solid var(--border-subtle); font-family:var(--font-mono); font-size:13px;"></div>
+      </div>
+
+      <div class="hv-card">
+        <h3 style="margin:0 0 14px;">Risk / Reward & Breakeven Win Rate</h3>
+        <div class="hv-grid-3" style="gap:12px;">
+          <div class="hv-field"><label class="hv-micro-label">Entry</label><input id="rr-entry" type="number" step="0.01" class="hv-input" value="2450" /></div>
+          <div class="hv-field"><label class="hv-micro-label">Stop Loss</label><input id="rr-sl" type="number" step="0.01" class="hv-input" value="2440" /></div>
+          <div class="hv-field"><label class="hv-micro-label">Take Profit</label><input id="rr-tp" type="number" step="0.01" class="hv-input" value="2480" /></div>
+        </div>
+        <button id="pub-calc-rr" class="btn btn-secondary" style="margin-top:14px; width:100%;">Calculate Risk/Reward</button>
+        <div id="pub-rr-out" style="margin-top:14px; padding:12px; border-radius:8px; background:var(--bg-canvas); border:1px solid var(--border-subtle); font-family:var(--font-mono); font-size:13px;"></div>
+      </div>
+    </div>
+  </main>
+  <div id="hv-public-footer"></div>
+  <script src="/assets/js/public-shell.js"></script>
+  <script src="/assets/js/calculators.js"></script>
+  <script>
+    function runPs() {
+      try {
+        const res = HVCalculators.positionSize({
+          accountBalance: document.getElementById('pub-bal').value,
+          riskPercent: document.getElementById('pub-risk').value,
+          entryPrice: document.getElementById('pub-entry').value,
+          stopLoss: document.getElementById('pub-sl').value,
+        });
+        document.getElementById('pub-ps-out').innerHTML =
+          `Monetary Risk: <b>${res.monetaryRisk}</b> | Stop Pips: <b>${res.stopLossPips}</b> | Lot Size: <b style="color:var(--bullish)">${res.lotSize}</b>`;
+      } catch (e) { document.getElementById('pub-ps-out').textContent = e.message; }
+    }
+    function runRr() {
+      try {
+        const res = HVCalculators.riskReward({
+          entryPrice: document.getElementById('rr-entry').value,
+          stopLoss: document.getElementById('rr-sl').value,
+          takeProfit: document.getElementById('rr-tp').value,
+        });
+        document.getElementById('pub-rr-out').innerHTML =
+          `R:R Ratio: <b style="color:var(--bullish)">1 : ${res.rrRatio}</b> | Required Breakeven Win Rate: <b>${res.breakevenWinRatePct}%</b>`;
+      } catch (e) { document.getElementById('pub-rr-out').textContent = e.message; }
+    }
+    document.getElementById('pub-calc-ps').addEventListener('click', runPs);
+    document.getElementById('pub-calc-rr').addEventListener('click', runRr);
+    runPs(); runRr();
+  </script>
+</body>
+</html>

@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Login — HARSHVIK AI</title>
+  <link rel="stylesheet" href="/assets/css/theme.css" />
+</head>
+<body>
+  <div id="hv-public-header"></div>
+  <main class="hv-container" style="padding: 56px 14px; max-width:460px;">
+    <div class="hv-card">
+      <div class="hv-badge" style="margin-bottom:10px;">Customer Sign In</div>
+      <h1 style="margin:0 0 6px; font-size:24px;">Welcome Back</h1>
+      <p style="color:var(--text-secondary); margin:0 0 20px; font-size:13px;">Sign in with Phone Number OTP or Google OAuth 2.0.</p>
+
+      <div id="provider-notice" style="display:none; margin-bottom:14px;" class="hv-banner hv-banner-paid"></div>
+
+      <button id="google-login-btn" class="btn btn-secondary" style="width:100%; margin-bottom:16px;">
+        Continue with Google
+      </button>
+
+      <div style="text-align:center; font-size:11px; color:var(--text-muted); text-transform:uppercase; margin-bottom:16px;">— Or Login / Recover via Phone OTP —</div>
+
+      <div class="hv-tabs" style="width:100%; margin-bottom:14px;">
+        <button type="button" class="hv-tab active" data-purpose="login" style="flex:1;">Phone Login</button>
+        <button type="button" class="hv-tab" data-purpose="recovery" style="flex:1;">Recover Account</button>
+      </div>
+
+      <form id="otp-login-form" style="display:flex; flex-direction:column; gap:12px;">
+        <div class="hv-field">
+          <label class="hv-micro-label">Mobile Number (with country code)</label>
+          <input id="login-phone" class="hv-input" placeholder="+919876543210" required />
+        </div>
+        <button type="button" id="send-otp-btn" class="btn btn-secondary">Send OTP</button>
+
+        <div id="otp-step" style="display:none; flex-direction:column; gap:12px;">
+          <div class="hv-field">
+            <label class="hv-micro-label">6-Digit OTP</label>
+            <input id="login-otp" class="hv-input tabular-nums" maxlength="6" placeholder="123456" />
+          </div>
+          <button type="submit" class="btn btn-primary">Verify & Sign In</button>
+        </div>
+        <div id="login-msg" style="font-size:13px;"></div>
+      </form>
+
+      <div style="margin-top:20px; padding-top:16px; border-top:1px solid var(--border-subtle); display:flex; justify-content:space-between; font-size:12.5px; color:var(--text-muted);">
+        <span>New trader? <a href="/register.html" style="color:var(--text-primary); text-decoration:underline;">Register</a></span>
+        <a href="/admin-login.html" style="color:var(--text-muted);">Admin Login →</a>
+      </div>
+    </div>
+  </main>
+  <div id="hv-public-footer"></div>
+  <script src="/assets/js/public-shell.js"></script>
+  <script src="/assets/js/api.js"></script>
+  <script>
+    let currentPurpose = 'login';
+    document.querySelectorAll('[data-purpose]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('[data-purpose]').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        currentPurpose = btn.dataset.purpose;
+      });
+    });
+
+    (async () => {
+      try {
+        const res = await HVApi.get('auth/providers');
+        const d = res.data;
+        const notices = [];
+        if (!d.google_configured) notices.push('Google OAuth requires GOOGLE_CLIENT_ID & GOOGLE_CLIENT_SECRET in .env');
+        if (!d.sms_configured) notices.push('SMS OTP requires SMS_PROVIDER & SMS_API_KEY in .env');
+        if (notices.length) {
+          const box = document.getElementById('provider-notice');
+          box.style.display = 'flex';
+          box.innerHTML = `<span style="font-size:12px;">${HVApi.escapeHtml(notices.join(' • '))}</span>`;
+        }
+      } catch {}
+    })();
+
+    document.getElementById('google-login-btn').addEventListener('click', async () => {
+      const msg = document.getElementById('login-msg');
+      try {
+        const res = await HVApi.get('auth/google/url');
+        window.location.href = res.data.url;
+      } catch (e) {
+        msg.style.color = 'var(--bearish)';
+        msg.textContent = e.message;
+      }
+    });
+
+    document.getElementById('send-otp-btn').addEventListener('click', async () => {
+      const msg = document.getElementById('login-msg');
+      msg.textContent = 'Sending OTP...';
+      try {
+        const res = await HVApi.post('auth/otp/send', {
+          phone: document.getElementById('login-phone').value,
+          purpose: currentPurpose,
+        });
+        document.getElementById('otp-step').style.display = 'flex';
+        msg.style.color = 'var(--bullish)';
+        msg.textContent = `OTP sent to ${res.data.masked_phone}. Valid for ${res.data.expires_in_seconds}s.`;
+      } catch (e) {
+        msg.style.color = 'var(--bearish)';
+        msg.textContent = e.message;
+      }
+    });
+
+    document.getElementById('otp-login-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const msg = document.getElementById('login-msg');
+      try {
+        const res = await HVApi.post('auth/otp/verify', {
+          phone: document.getElementById('login-phone').value,
+          otp: document.getElementById('login-otp').value,
+          purpose: currentPurpose,
+          device_fingerprint: HVApi.getDeviceFingerprint(),
+        });
+        window.location.href = res.data.redirect || '/dashboard/';
+      } catch (e) {
+        msg.style.color = 'var(--bearish)';
+        msg.textContent = e.message;
+      }
+    });
+  </script>
+</body>
+</html>

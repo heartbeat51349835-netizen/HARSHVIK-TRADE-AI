@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Customer Dashboard — HARSHVIK AI</title>
+  <link rel="stylesheet" href="/assets/css/theme.css" />
+  <script src="https://checkout.razorpay.com/v1/checkout.js" defer></script>
+</head>
+<body>
+  <header class="hv-topbar">
+    <div class="hv-flex-center">
+      <button type="button" class="btn btn-secondary btn-sm hv-mobile-toggle" onclick="document.getElementById('dash-sidebar').classList.toggle('open')">☰</button>
+      <a href="/index.html" class="hv-brand">
+        <span class="hv-brand-mark">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="2.4">
+            <path d="M4 18V6M4 12h8M12 6v12M16 14l4-8 4 8" />
+          </svg>
+        </span>
+        <span>HARSHVIK AI</span>
+      </a>
+    </div>
+
+    <div class="hv-nav-links">
+      <button class="hv-nav-link" onclick="HVDash.go('watchlist')">Alerts</button>
+      <button class="hv-nav-link" onclick="HVDash.go('journal')">Journal</button>
+      <button class="hv-nav-link" onclick="HVDash.go('history')">Bookmarks</button>
+    </div>
+
+    <div class="hv-topbar-actions">
+      <button class="btn btn-primary btn-sm" onclick="HVDash.go('analyzer')">Analyze Chart</button>
+      <div class="hv-dropdown-wrap">
+        <button id="user-avatar-btn" class="btn btn-secondary btn-sm" style="border-radius:999px; padding:4px 10px;" onclick="document.getElementById('user-dropdown').classList.toggle('open')">
+          <span id="user-initials">TR</span> ▾
+        </button>
+        <div id="user-dropdown" class="hv-dropdown-menu">
+          <div style="padding:8px 10px; border-bottom:1px solid var(--border-subtle); margin-bottom:4px;">
+            <div id="dd-user-name" style="font-weight:600; font-size:13px;">Loading...</div>
+            <div id="dd-user-role" class="hv-micro-label">Customer</div>
+          </div>
+          <button class="hv-dropdown-item" onclick="HVDash.go('profile'); document.getElementById('user-dropdown').classList.remove('open')">Profile</button>
+          <button class="hv-dropdown-item" onclick="HVDash.go('subscription'); document.getElementById('user-dropdown').classList.remove('open')">Subscription</button>
+          <a id="admin-link-item" href="/admin/" class="hv-dropdown-item" style="display:none; color:var(--bullish);">Admin Control Center</a>
+          <button class="hv-dropdown-item" style="color:var(--bearish);" onclick="HVDash.logout()">Log Out</button>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <div class="hv-shell">
+    <aside id="dash-sidebar" class="hv-sidebar">
+      <div class="hv-sidebar-group">Workspace</div>
+      <button class="hv-sidebar-item active" data-view="overview" onclick="HVDash.go('overview')">Dashboard Overview</button>
+      <button class="hv-sidebar-item" data-view="analyzer" onclick="HVDash.go('analyzer')">AI Chart Analyzer</button>
+      <button class="hv-sidebar-item" data-view="mtf" onclick="HVDash.go('mtf')">Multi-Timeframe Analysis</button>
+      <button class="hv-sidebar-item" data-view="assistant" onclick="HVDash.go('assistant')">AI Trading Assistant</button>
+
+      <div class="hv-sidebar-group">Markets & Tools</div>
+      <button class="hv-sidebar-item" data-view="scanner" onclick="HVDash.go('scanner')">Market Scanner</button>
+      <button class="hv-sidebar-item" data-view="watchlist" onclick="HVDash.go('watchlist')">Market Watchlist</button>
+      <button class="hv-sidebar-item" data-view="tools" onclick="HVDash.go('tools')">Trading Tools (8)</button>
+      <button class="hv-sidebar-item" data-view="journal" onclick="HVDash.go('journal')">Trading Journal</button>
+      <button class="hv-sidebar-item" data-view="history" onclick="HVDash.go('history')">Analysis History</button>
+      <button class="hv-sidebar-item" data-view="calendar" onclick="HVDash.go('calendar')">Economic Calendar</button>
+
+      <div class="hv-sidebar-group">Account</div>
+      <button class="hv-sidebar-item" data-view="notifications" onclick="HVDash.go('notifications')">Notifications <span id="notif-badge" class="hv-badge" style="margin-left:auto; display:none;">0</span></button>
+      <button class="hv-sidebar-item" data-view="subscription" onclick="HVDash.go('subscription')">Subscription & Access</button>
+      <button class="hv-sidebar-item" data-view="profile" onclick="HVDash.go('profile')">Profile & Settings</button>
+    </aside>
+
+    <main id="dash-main" class="hv-main">
+      <div class="hv-card"><div class="hv-micro-label">Initializing HARSHVIK AI Workspace...</div></div>
+    </main>
+  </div>
+
+  <script src="/assets/js/api.js"></script>
+  <script src="/assets/js/calculators.js"></script>
+  <script src="/assets/js/annotator.js"></script>
+  <script src="/assets/js/dashboard.js"></script>
+</body>
+</html>

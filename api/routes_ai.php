@@ -1,0 +1,416 @@
+<?php
+/**
+ * HARSHVIK AI - AI Chart Analysis, MTF, Chart Annotations & Assistant API Routes
+ */
+
+declare(strict_types=1);
+
+function handle_ai_routes(string $method, string $route): bool
+{
+    // --- Single Chart Analysis ---
+    if ($route === 'ai/analyze-chart' && $method === 'POST') {
+        $user = Auth::requireUser();
+        Auth::verifyCsrf($user);
+
+        $userId = (int)$user['id'];
+        Security::enforceRateLimit('ai_chart_' . $userId, 20, 3600);
+
+        $entitlement = EntitlementService::evaluateFeatureAccess($user, 'ai_chart_analysis');
+        if (!$entitlement['allowed']) {
+            Response::error($entitlement['banner'], 402, 'PAYMENT_REQUIRED', $entitlement);
+        }
+
+        if (!isset($_FILES['chart_image'])) {
+            Response::error('Please upload a chart screenshot (PNG, JPG, JPEG, or WEBP).', 422, 'MISSING_IMAGE');
+        }
+
+        $config = require dirname(__DIR__) . '/config/config.php';
+        $meta = Security::validateChartUpload($_FILES['chart_image'], $config['app']['max_upload_bytes']);
+
+        $market = Security::sanitizeText($_POST['market_code'] ?? 'FOREX', 32);
+        $instrument = Security::sanitizeText($_POST['instrument'] ?? 'EURUSD', 64);
+        $timeframe = Security::sanitizeText($_POST['timeframe'] ?? '1H', 16);
+        $platform = Security::sanitizeText($_POST['chart_platform'] ?? 'TradingView', 32);
+        $depth = Security::sanitizeText($_POST['analysis_depth'] ?? 'institutional', 32);
+
+        $storedFile = save_uploaded_chart($_FILES['chart_image'], $meta, $userId, $platform);
+        $isTest = !empty($entitlement['is_test_record']);
+
+        // Run OpenAI Vision analysis BEFORE consuming free trial
+        $aiResult = OpenAIService::analyzeSingleChart(
+            $storedFile['abs_path'],
+            $meta['mime'],
+            $market,
+            $instrument,
+            $timeframe,
+            $depth,
+            $userId,
+            $isTest
+        );
+
+        $validated = $aiResult['validated'];
+        $status = ($validated['image_quality'] === 'insufficient') ? 'insufficient_image' : 'completed';
+        $uuid = Security::uuidv4();
+
+        $analysisId = Database::insert(
+            'INSERT INTO ai_analyses
+             (uuid, user_id, analysis_type, market_code, instrument, timeframe, analysis_depth, primary_image_id, prompt_version_id, model_used, status, market_bias, tokens_input, tokens_output, estimated_cost_usd, billing_mode, is_test_record)
+             VALUES (?, ?, "single_chart", ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+            [
+                $uuid,
+                $userId,
+                $market,
+                $instrument,
+                $timeframe,
+                $depth,
+                $storedFile['image_id'],
+                $aiResult['prompt_version_id'],
+                $aiResult['model_used'],
+                $status,
+                $validated['market_bias'],
+                $aiResult['tokens_input'],
+                $aiResult['tokens_output'],
+                $aiResult['cost_usd'],
+                $entitlement['billing_mode'],
+                $isTest ? 1 : 0,
+            ]
+        );
+
+        Database::insert(
+            'INSERT INTO analysis_reports (analysis_id, structured_json, annotations_json, enabled_concepts_snapshot, raw_ai_response_sanitized)
+             VALUES (?, ?, ?, ?, ?)',
+            [
+                $analysisId,
+                json_encode($validated, JSON_UNESCAPED_UNICODE),
+                json_encode($validated['annotations'], JSON_UNESCAPED_UNICODE),
+                json_encode($aiResult['enabled_keys']),
+                $aiResult['raw_sanitized'],
+            ]
+        );
+
+        // Consume First-Time Free / Credit ONLY when analysis succeeded with valid clear/unclear chart
+        if ($status === 'completed') {
+            EntitlementService::consumeAfterSuccess($user, $entitlement, 'ai_chart_analysis', $analysisId);
+        }
+
+        Response::success([
+            'analysis_uuid' => $uuid,
+            'analysis_id' => $analysisId,
+            'image_id' => $storedFile['image_id'],
+            'image_url' => '/api/ai/image/' . $storedFile['image_id'],
+            'status' => $status,
+            'billing_mode' => $entitlement['billing_mode'],
+            'report' => $validated,
+            'updated_entitlement' => EntitlementService::evaluateFeatureAccess($user, 'ai_chart_analysis'),
+        ], $status === 'insufficient_image' ? 'Image quality insufficient; free trial was NOT consumed.' : 'Chart analysis completed.');
+    }
+
+    // --- Multi-Timeframe Analysis ---
+    if ($route === 'ai/analyze-mtf' && $method === 'POST') {
+        $user = Auth::requireUser();
+        Auth::verifyCsrf($user);
+        $userId = (int)$user['id'];
+
+        $entitlement = EntitlementService::evaluateFeatureAccess($user, 'multi_timeframe_analysis');
+        if (!$entitlement['allowed']) {
+            Response::error($entitlement['banner'], 402, 'PAYMENT_REQUIRED', $entitlement);
+        }
+
+        $market = Security::sanitizeText($_POST['market_code'] ?? 'FOREX', 32);
+        $instrument = Security::sanitizeText($_POST['instrument'] ?? 'EURUSD', 64);
+        $timeframes = $_POST['timeframes'] ?? [];
+
+        if (!isset($_FILES['charts']) || !is_array($_FILES['charts']['name']) || count($_FILES['charts']['name']) < 2) {
+            Response::error('Upload at least 2 chart screenshots across different timeframes.', 422, 'MTF_MIN_TWO_CHARTS');
+        }
+        if (count($_FILES['charts']['name']) > 5) {
+            Response::error('Maximum 5 timeframes per Multi-Timeframe analysis.', 422, 'MTF_MAX_FIVE');
+        }
+
+        $config = require dirname(__DIR__) . '/config/config.php';
+        $chartItems = [];
+        $count = count($_FILES['charts']['name']);
+        for ($i = 0; $i < $count; $i++) {
+            $singleFile = [
+                'name' => $_FILES['charts']['name'][$i],
+                'type' => $_FILES['charts']['type'][$i],
+                'tmp_name' => $_FILES['charts']['tmp_name'][$i],
+                'error' => $_FILES['charts']['error'][$i],
+                'size' => $_FILES['charts']['size'][$i],
+            ];
+            $meta = Security::validateChartUpload($singleFile, $config['app']['max_upload_bytes']);
+            $saved = save_uploaded_chart($singleFile, $meta, $userId, 'MultiTimeframe');
+            $tf = Security::sanitizeText((string)($timeframes[$i] ?? '1H'), 16);
+            $chartItems[] = [
+                'timeframe' => $tf,
+                'image_id' => $saved['image_id'],
+                'image_path' => $saved['abs_path'],
+                'mime_type' => $meta['mime'],
+            ];
+        }
+
+        $isTest = !empty($entitlement['is_test_record']);
+        $mtf = OpenAIService::analyzeMultiTimeframe($chartItems, $market, $instrument, $userId, $isTest);
+        $uuid = Security::uuidv4();
+        $tfSummary = implode(' + ', array_map(static fn($x) => $x['timeframe'], $chartItems));
+
+        $analysisId = Database::insert(
+            'INSERT INTO ai_analyses
+             (uuid, user_id, analysis_type, market_code, instrument, timeframe, analysis_depth, primary_image_id, prompt_version_id, model_used, status, market_bias, tokens_input, tokens_output, estimated_cost_usd, billing_mode, is_test_record)
+             VALUES (?, ?, "multi_timeframe", ?, ?, ?, "institutional", ?, ?, ?, "completed", ?, ?, ?, ?, ?, ?)',
+            [
+                $uuid,
+                $userId,
+                $market,
+                $instrument,
+                substr($tfSummary, 0, 32),
+                $chartItems[0]['image_id'],
+                $mtf['prompt_version_id'],
+                $mtf['model_used'],
+                $mtf['combined']['higher_timeframe_bias'],
+                $mtf['tokens_input'],
+                $mtf['tokens_output'],
+                $mtf['cost_usd'],
+                $entitlement['billing_mode'],
+                $isTest ? 1 : 0,
+            ]
+        );
+
+        Database::insert(
+            'INSERT INTO analysis_reports (analysis_id, structured_json, mtf_breakdown_json, enabled_concepts_snapshot)
+             VALUES (?, ?, ?, ?)',
+            [
+                $analysisId,
+                json_encode($mtf['combined'], JSON_UNESCAPED_UNICODE),
+                json_encode($mtf['per_timeframe'], JSON_UNESCAPED_UNICODE),
+                json_encode($mtf['enabled_keys']),
+            ]
+        );
+
+        EntitlementService::consumeAfterSuccess($user, $entitlement, 'multi_timeframe_analysis', $analysisId);
+
+        Response::success([
+            'analysis_uuid' => $uuid,
+            'combined' => $mtf['combined'],
+            'per_timeframe' => $mtf['per_timeframe'],
+            'updated_entitlement' => EntitlementService::evaluateFeatureAccess($user, 'multi_timeframe_analysis'),
+        ], 'Multi-Timeframe analysis completed.');
+    }
+
+    // --- Analysis History & Detail ---
+    if ($route === 'ai/analyses' && $method === 'GET') {
+        $user = Auth::requireUser();
+        $rows = Database::fetchAll(
+            'SELECT a.id, a.uuid, a.analysis_type, a.market_code, a.instrument, a.timeframe, a.status,
+                    a.market_bias, a.billing_mode, a.is_bookmarked, a.primary_image_id, a.created_at,
+                    r.structured_json, r.annotations_json, r.mtf_breakdown_json
+             FROM ai_analyses a
+             LEFT JOIN analysis_reports r ON r.analysis_id = a.id
+             WHERE a.user_id = ?
+             ORDER BY a.id DESC LIMIT 50',
+            [(int)$user['id']]
+        );
+        foreach ($rows as &$row) {
+            $row['report'] = json_decode((string)$row['structured_json'], true);
+            $row['annotations'] = json_decode((string)$row['annotations_json'], true);
+            $row['mtf_breakdown'] = json_decode((string)$row['mtf_breakdown_json'], true);
+            $row['image_url'] = $row['primary_image_id'] ? '/api/ai/image/' . $row['primary_image_id'] : null;
+            unset($row['structured_json'], $row['annotations_json'], $row['mtf_breakdown_json']);
+        }
+        Response::success($rows);
+    }
+
+    if (preg_match('#^ai/analyses/([a-f0-9\-]{36})/bookmark$#i', $route, $m) && $method === 'POST') {
+        $user = Auth::requireUser();
+        Auth::verifyCsrf($user);
+        Database::execute(
+            'UPDATE ai_analyses SET is_bookmarked = NOT is_bookmarked WHERE uuid = ? AND user_id = ?',
+            [$m[1], (int)$user['id']]
+        );
+        Response::success(null, 'Bookmark toggled.');
+    }
+
+    // --- Secure Image Streaming (Only owner or admin) ---
+    if (preg_match('#^ai/image/(\d+)$#', $route, $m) && $method === 'GET') {
+        $user = Auth::requireUser();
+        $img = Database::fetchOne('SELECT * FROM uploaded_images WHERE id = ? LIMIT 1', [(int)$m[1]]);
+        if ($img === null) {
+            Response::error('Image not found.', 404);
+        }
+        if ((int)$img['user_id'] !== (int)$user['id'] && !Auth::isAdmin($user)) {
+            Response::error('Forbidden.', 403);
+        }
+        $absPath = UPLOAD_PATH . DIRECTORY_SEPARATOR . $img['stored_path'];
+        if (!is_file($absPath)) {
+            Response::error('Image file missing on disk.', 404);
+        }
+        header('Content-Type: ' . $img['mime_type']);
+        header('Cache-Control: private, max-age=3600');
+        readfile($absPath);
+        exit;
+    }
+
+    // --- HARSHVIK AI Trading Assistant ---
+    if ($route === 'ai/assistant/threads' && $method === 'GET') {
+        $user = Auth::requireUser();
+        $threads = Database::fetchAll(
+            'SELECT t.id, t.uuid, t.title, t.linked_analysis_id, t.updated_at, a.instrument, a.timeframe
+             FROM assistant_threads t
+             LEFT JOIN ai_analyses a ON a.id = t.linked_analysis_id
+             WHERE t.user_id = ? ORDER BY t.updated_at DESC LIMIT 30',
+            [(int)$user['id']]
+        );
+        Response::success($threads);
+    }
+
+    if (preg_match('#^ai/assistant/threads/([a-f0-9\-]{36})$#i', $route, $m) && $method === 'GET') {
+        $user = Auth::requireUser();
+        $thread = Database::fetchOne(
+            'SELECT * FROM assistant_threads WHERE uuid = ? AND user_id = ? LIMIT 1',
+            [$m[1], (int)$user['id']]
+        );
+        if ($thread === null) {
+            Response::error('Conversation not found.', 404);
+        }
+        $msgs = Database::fetchAll(
+            'SELECT role, content, created_at FROM assistant_messages WHERE thread_id = ? ORDER BY id ASC',
+            [$thread['id']]
+        );
+        Response::success(['thread' => $thread, 'messages' => $msgs]);
+    }
+
+    if ($route === 'ai/assistant/chat' && $method === 'POST') {
+        $user = Auth::requireUser();
+        Auth::verifyCsrf($user);
+        $userId = (int)$user['id'];
+
+        $body = Security::readJsonBody();
+        $message = Security::sanitizeText((string)($body['message'] ?? ''), 2000);
+        $threadUuid = Security::sanitizeText((string)($body['thread_uuid'] ?? ''), 36);
+        $linkedAnalysisUuid = Security::sanitizeText((string)($body['linked_analysis_uuid'] ?? ''), 36);
+
+        if ($message === '') {
+            Response::error('Message cannot be empty.', 422, 'EMPTY_MESSAGE');
+        }
+
+        // First-time free check on new thread or message
+        $entitlement = EntitlementService::evaluateFeatureAccess($user, 'ai_trading_assistant');
+        if (!$entitlement['allowed'] && $threadUuid === '') {
+            Response::error($entitlement['banner'], 402, 'PAYMENT_REQUIRED', $entitlement);
+        }
+
+        $thread = null;
+        if ($threadUuid !== '') {
+            $thread = Database::fetchOne('SELECT * FROM assistant_threads WHERE uuid = ? AND user_id = ?', [$threadUuid, $userId]);
+        }
+
+        $linkedAnalysisId = $thread ? $thread['linked_analysis_id'] : null;
+        if ($linkedAnalysisUuid !== '') {
+            $la = Database::fetchOne('SELECT id FROM ai_analyses WHERE uuid = ? AND user_id = ? LIMIT 1', [$linkedAnalysisUuid, $userId]);
+            if ($la !== null) {
+                $linkedAnalysisId = (int)$la['id'];
+            }
+        }
+
+        if ($thread === null) {
+            if (!$entitlement['allowed']) {
+                Response::error($entitlement['banner'], 402, 'PAYMENT_REQUIRED', $entitlement);
+            }
+            $threadUuid = Security::uuidv4();
+            $title = mb_substr($message, 0, 60);
+            $threadId = Database::insert(
+                'INSERT INTO assistant_threads (uuid, user_id, title, linked_analysis_id) VALUES (?, ?, ?, ?)',
+                [$threadUuid, $userId, $title, $linkedAnalysisId]
+            );
+        } else {
+            $threadId = (int)$thread['id'];
+            if ($linkedAnalysisId !== null && $linkedAnalysisId !== $thread['linked_analysis_id']) {
+                Database::execute('UPDATE assistant_threads SET linked_analysis_id = ? WHERE id = ?', [$linkedAnalysisId, $threadId]);
+            }
+        }
+
+        $history = Database::fetchAll(
+            'SELECT role, content FROM assistant_messages WHERE thread_id = ? ORDER BY id ASC',
+            [$threadId]
+        );
+
+        $linkedReport = null;
+        if ($linkedAnalysisId !== null) {
+            $rep = Database::fetchOne(
+                'SELECT a.market_code, a.instrument, a.timeframe, a.market_bias, r.structured_json
+                 FROM ai_analyses a INNER JOIN analysis_reports r ON r.analysis_id = a.id
+                 WHERE a.id = ? LIMIT 1',
+                [$linkedAnalysisId]
+            );
+            if ($rep !== null) {
+                $linkedReport = [
+                    'market' => $rep['market_code'],
+                    'instrument' => $rep['instrument'],
+                    'timeframe' => $rep['timeframe'],
+                    'bias' => $rep['market_bias'],
+                    'report' => json_decode((string)$rep['structured_json'], true),
+                ];
+            }
+        }
+
+        $isTest = !empty($entitlement['is_test_record']);
+        $aiReply = OpenAIService::chatAssistant($history, $message, $linkedReport, $userId, $isTest);
+
+        Database::insert('INSERT INTO assistant_messages (thread_id, role, content) VALUES (?, "user", ?)', [$threadId, $message]);
+        Database::insert(
+            'INSERT INTO assistant_messages (thread_id, role, content, tokens_used) VALUES (?, "assistant", ?, ?)',
+            [$threadId, $aiReply['reply'], $aiReply['tokens_used']]
+        );
+
+        if ($thread === null) {
+            EntitlementService::consumeAfterSuccess($user, $entitlement, 'ai_trading_assistant', $threadId);
+        }
+
+        Response::success([
+            'thread_uuid' => $threadUuid,
+            'reply' => $aiReply['reply'],
+            'updated_entitlement' => EntitlementService::evaluateFeatureAccess($user, 'ai_trading_assistant'),
+        ]);
+    }
+
+    return false;
+}
+
+function save_uploaded_chart(array $file, array $meta, int $userId, string $platform): array
+{
+    if (!is_dir(UPLOAD_PATH)) {
+        mkdir(UPLOAD_PATH, 0755, true);
+    }
+    $subDir = date('Y/m');
+    $targetDir = UPLOAD_PATH . DIRECTORY_SEPARATOR . $subDir;
+    if (!is_dir($targetDir)) {
+        mkdir($targetDir, 0755, true);
+    }
+    $filename = Security::uuidv4() . '.' . $meta['ext'];
+    $relPath = $subDir . '/' . $filename;
+    $absPath = $targetDir . DIRECTORY_SEPARATOR . $filename;
+
+    if (!move_uploaded_file($file['tmp_name'], $absPath)) {
+        if (!copy($file['tmp_name'], $absPath)) {
+            Response::error('Failed to store uploaded chart image.', 500, 'STORAGE_ERROR');
+        }
+    }
+
+    $imageId = Database::insert(
+        'INSERT INTO uploaded_images (user_id, original_filename, stored_path, mime_type, file_size_bytes, image_width, image_height, chart_platform, sha256_hash)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        [
+            $userId,
+            Security::sanitizeText((string)$file['name'], 250),
+            $relPath,
+            $meta['mime'],
+            $meta['size'],
+            $meta['width'],
+            $meta['height'],
+            $platform,
+            $meta['sha256'],
+        ]
+    );
+
+    return ['image_id' => $imageId, 'rel_path' => $relPath, 'abs_path' => $absPath];
+}
