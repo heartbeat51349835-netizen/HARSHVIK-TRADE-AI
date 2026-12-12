@@ -89,9 +89,6 @@ if (!function_exists('hv_load_env')) {
             if ((str_starts_with($val, '"') && str_ends_with($val, '"') && strlen($val) >= 2) ||
                 (str_starts_with($val, "'") && str_ends_with($val, "'") && strlen($val) >= 2)) {
                 $val = substr($val, 1, -1);
-            } elseif (preg_match('/^([^\s#]+)\s+#.*$/', $val, $m)) {
-                // Strip inline comment only when separated by whitespace (preserves '#' inside passwords)
-                $val = $m[1];
             }
 
             if (array_key_exists($key, $_ENV) || getenv($key) !== false) {

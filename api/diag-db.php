@@ -47,26 +47,27 @@ foreach ($dbKeys as $k) {
 
 $db = $config['db'];
 
-$runPdoTest = static function (string $host) use ($db): array {
+$runPdoTest = static function (string $host, bool $includeDbName) use ($db): array {
     $res = [
         'connected' => false,
         'sqlstate' => null,
         'mysql_error_code' => null,
         'sanitized_error' => null,
+        'configured_db_visible' => null,
     ];
     try {
-        $dsn = sprintf(
-            'mysql:host=%s;port=%s;dbname=%s;charset=%s',
-            $host,
-            $db['port'],
-            $db['name'],
-            $db['charset']
-        );
+        $dsn = $includeDbName
+            ? sprintf('mysql:host=%s;port=%s;dbname=%s;charset=%s', $host, $db['port'], $db['name'], $db['charset'])
+            : sprintf('mysql:host=%s;port=%s;charset=%s', $host, $db['port'], $db['charset']);
         $pdo = new PDO($dsn, $db['user'], $db['pass'], [
             PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
             PDO::ATTR_TIMEOUT => 5,
         ]);
         $res['connected'] = true;
+        if (!$includeDbName) {
+            $dbs = $pdo->query('SHOW DATABASES')->fetchAll(PDO::FETCH_COLUMN);
+            $res['configured_db_visible'] = in_array($db['name'], $dbs ?: [], true);
+        }
         $pdo = null;
     } catch (PDOException $e) {
         $sqlState = (string)($e->errorInfo[0] ?? $e->getCode());
@@ -91,11 +92,14 @@ $runPdoTest = static function (string $host) use ($db): array {
     return $res;
 };
 
-$pdoResult = $runPdoTest($db['host']);
+$pdoWithDb = $runPdoTest($db['host'], true);
+$pdoServerOnly = $runPdoTest($db['host'], false);
 $altHost = ($db['host'] === '127.0.0.1') ? 'localhost' : (($db['host'] === 'localhost') ? '127.0.0.1' : null);
-$altPdoResult = $altHost !== null ? $runPdoTest($altHost) : null;
+$altPdoResult = $altHost !== null ? $runPdoTest($altHost, true) : null;
 
 $userFirstChar = $db['user'] !== '' ? $db['user'][0] : null;
+$nameFirstChar = $db['name'] !== '' ? $db['name'][0] : null;
+$hostType = ($db['host'] === 'localhost') ? 'localhost' : (($db['host'] === '127.0.0.1') ? '127.0.0.1' : 'custom_hostname');
 
 echo json_encode([
     'success' => true,
@@ -112,14 +116,29 @@ echo json_encode([
         'starts_with_uppercase_u' => ($userFirstChar === 'U'),
         'first_char' => $userFirstChar,
         'length' => strlen($db['user']),
+        'contains_underscore' => str_contains($db['user'], '_'),
         'contains_whitespace' => (preg_match('/\s/', $db['user']) === 1),
     ],
+    'db_name_checks' => [
+        'starts_with_lowercase_u' => ($nameFirstChar === 'u'),
+        'first_char' => $nameFirstChar,
+        'length' => strlen($db['name']),
+        'contains_underscore' => str_contains($db['name'], '_'),
+        'contains_whitespace' => (preg_match('/\s/', $db['name']) === 1),
+    ],
+    'db_pass_checks' => [
+        'length' => strlen($db['pass']),
+        'contains_hash' => str_contains($db['pass'], '#'),
+        'contains_dollar' => str_contains($db['pass'], '$'),
+        'contains_quote' => (str_contains($db['pass'], '"') || str_contains($db['pass'], "'")),
+        'contains_whitespace' => (preg_match('/\s/', $db['pass']) === 1),
+    ],
     'db_host_checks' => [
-        'db_host_is_localhost' => ($db['host'] === 'localhost'),
-        'db_host_is_loopback_ip' => ($db['host'] === '127.0.0.1'),
-        'port_is_3306' => ((string)$db['port'] === '3306'),
+        'host_type' => $hostType,
+        'port' => (string)$db['port'],
     ],
     'db_keys' => $keyPresence,
-    'pdo_test_configured_host' => $pdoResult,
+    'pdo_test_with_dbname' => $pdoWithDb,
+    'pdo_test_server_only_no_dbname' => $pdoServerOnly,
     'pdo_test_alternate_loopback_host' => $altPdoResult,
 ], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES);
