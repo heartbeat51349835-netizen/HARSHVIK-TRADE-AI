@@ -106,4 +106,30 @@ for (const pf of phpFiles) {
   });
 }
 
+console.log('\n4. Verifying MessageCentral VerifyNow OTP Integration...');
+check('Migration 001_messagecentral_otp.sql exists', () => {
+  const mig = fs.readFileSync(path.join(root, 'database/migrations/001_messagecentral_otp.sql'), 'utf8');
+  assert.ok(mig.includes('verification_id') && mig.includes('provider'));
+});
+check('Schema otp_verifications includes provider & verification_id', () => {
+  const schema = fs.readFileSync(path.join(root, 'database/schema.sql'), 'utf8');
+  assert.ok(schema.includes('`verification_id`') && schema.includes('`provider`'));
+});
+check('SmsOtpService uses MessageCentral VerifyNow and removes Fast2SMS', () => {
+  const svc = fs.readFileSync(path.join(root, 'services/SmsOtpService.php'), 'utf8');
+  assert.ok(!/fast2sms/i.test(svc), 'Fast2SMS reference still present');
+  assert.ok(svc.includes('/auth/v1/authentication/token'));
+  assert.ok(svc.includes('/verification/v3/send'));
+  assert.ok(svc.includes('/verification/v3/validateOtp'));
+  assert.ok(svc.includes('base64_encode'));
+});
+check('.env.example includes MessageCentral placeholders without secrets', () => {
+  const envEx = fs.readFileSync(path.join(root, '.env.example'), 'utf8');
+  assert.ok(envEx.includes('SMS_PROVIDER=messagecentral'));
+  assert.ok(envEx.includes('MESSAGECENTRAL_CUSTOMER_ID=\n') || envEx.includes('MESSAGECENTRAL_CUSTOMER_ID=\r\n'));
+  assert.ok(envEx.includes('MESSAGECENTRAL_PASSWORD=\n') || envEx.includes('MESSAGECENTRAL_PASSWORD=\r\n'));
+  assert.ok(envEx.includes('MESSAGECENTRAL_EMAIL=\n') || envEx.includes('MESSAGECENTRAL_EMAIL=\r\n'));
+  assert.ok(envEx.includes('MESSAGECENTRAL_BASE_URL=https://cpaas.messagecentral.com'));
+});
+
 console.log(`\nALL ${passed} VERIFICATION CHECKS PASSED.`);

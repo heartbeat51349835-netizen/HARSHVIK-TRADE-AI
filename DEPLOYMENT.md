@@ -62,7 +62,7 @@ In Hostinger **hPanel → Files → File Manager**, open `public_html/`:
 |---|---|---|
 | `OPENAI_API_KEY` | AI Chart Analyzer, Multi-Timeframe, AI Assistant | Server-side outbound only |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URI` | Google Sign-In OAuth 2.0 | `https://yourdomain.com/api/auth/google/callback` |
-| `SMS_PROVIDER`, `SMS_API_KEY`, `SMS_SENDER_ID`, `SMS_TEMPLATE_ID` | Mobile Phone OTP Login & Recovery | Supports `msg91`, `fast2sms`, `twilio` |
+| `SMS_PROVIDER`, `MESSAGECENTRAL_CUSTOMER_ID`, `MESSAGECENTRAL_PASSWORD`, `MESSAGECENTRAL_EMAIL`, `MESSAGECENTRAL_BASE_URL` | Mobile Phone OTP Login & Recovery | Primary: `SMS_PROVIDER=messagecentral` (VerifyNow v3 API). If upgrading an existing DB, also run `database/migrations/001_messagecentral_otp.sql`. |
 | `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET` | Subscriptions & Single-Feature Purchases | `https://yourdomain.com/api/billing/webhook/razorpay` |
 | `TWELVE_DATA_API_KEY` | Live Quotes & Live Scanner (Demo Mode if blank) | Server-side outbound only |
 | `FINNHUB_API_KEY` | Live Economic Calendar (notice shown if blank) | Server-side outbound only |

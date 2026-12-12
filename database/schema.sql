@@ -89,6 +89,8 @@ CREATE TABLE IF NOT EXISTS `otp_verifications` (
   `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
   `phone_e164` VARCHAR(24) NOT NULL,
   `purpose` ENUM('register', 'login', 'recovery', 'link_phone') NOT NULL,
+  `provider` VARCHAR(32) NOT NULL DEFAULT 'messagecentral',
+  `verification_id` VARCHAR(128) NULL,
   `otp_hash` VARCHAR(255) NOT NULL,
   `attempts` TINYINT UNSIGNED NOT NULL DEFAULT 0,
   `max_attempts` TINYINT UNSIGNED NOT NULL DEFAULT 5,
@@ -99,6 +101,7 @@ CREATE TABLE IF NOT EXISTS `otp_verifications` (
   `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
   INDEX `idx_otp_phone_purpose` (`phone_e164`, `purpose`),
+  INDEX `idx_otp_verification_id` (`verification_id`),
   INDEX `idx_otp_expires` (`expires_at`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 

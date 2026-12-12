@@ -69,7 +69,7 @@
         const d = res.data;
         const notices = [];
         if (!d.google_configured) notices.push('Google OAuth requires GOOGLE_CLIENT_ID & GOOGLE_CLIENT_SECRET in .env');
-        if (!d.sms_configured) notices.push('SMS OTP requires SMS_PROVIDER & SMS_API_KEY in .env');
+        if (!d.sms_configured) notices.push('SMS OTP requires SMS_PROVIDER=messagecentral & MessageCentral credentials in .env');
         if (notices.length) {
           const box = document.getElementById('provider-notice');
           box.style.display = 'flex';

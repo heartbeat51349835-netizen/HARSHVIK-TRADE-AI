@@ -12,11 +12,13 @@
 *secret*
 *credentials*
 
-# User Chart Uploads & Runtime Logs (preserve directories via .gitkeep)
+# User Chart Uploads, Runtime Caches & Logs (preserve directories via .gitkeep)
 storage/uploads/*
 !storage/uploads/.gitkeep
 storage/logs/*
 !storage/logs/.gitkeep
+storage/cache/*
+!storage/cache/.gitkeep
 *.log
 
 # OS & Editor Artifacts

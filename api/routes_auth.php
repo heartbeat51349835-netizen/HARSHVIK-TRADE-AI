@@ -77,8 +77,8 @@ function handle_auth_routes(string $method, string $route): bool
         $fullName = Security::sanitizeText($body['full_name'] ?? 'HARSHVIK Trader', 120);
         $fingerprint = Security::sanitizeText($body['device_fingerprint'] ?? '', 128);
 
-        if ($phone === null || !preg_match('/^\d{6}$/', $otp)) {
-            Response::error('Valid phone number and 6-digit OTP are required.', 422, 'INVALID_INPUT');
+        if ($phone === null || !preg_match('/^\d{4,8}$/', $otp)) {
+            Response::error('Valid phone number and OTP code are required.', 422, 'INVALID_INPUT');
         }
 
         Security::enforceRateLimit('otp_verify_' . $phone, 10, 600);
@@ -285,7 +285,7 @@ function handle_auth_routes(string $method, string $route): bool
         $config = require dirname(__DIR__) . '/config/config.php';
         Response::success([
             'google_configured' => GoogleOAuthService::isConfigured(),
-            'sms_configured' => ($config['sms']['provider'] !== 'none' && $config['sms']['api_key'] !== ''),
+            'sms_configured' => SmsOtpService::isConfigured($config['sms']),
             'sms_provider' => $config['sms']['provider'],
             'razorpay_configured' => RazorpayService::isConfigured(),
         ]);
