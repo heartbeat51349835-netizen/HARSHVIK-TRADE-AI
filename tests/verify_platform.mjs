@@ -139,10 +139,18 @@ check('config/config.php guards hv_load_env and no bare require config.php exist
   const cfg = fs.readFileSync(path.join(root, 'config/config.php'), 'utf8');
   assert.ok(cfg.includes("function_exists('hv_load_env')"));
   assert.ok(cfg.includes("function_exists('hv_config')"));
+  assert.ok(cfg.includes('$GLOBALS[\'__hv_dotenv\']'));
+  assert.ok(cfg.includes('\\xEF\\xBB\\xBF'));
   for (const pf of phpFiles) {
     const src = fs.readFileSync(path.join(root, pf), 'utf8');
     assert.ok(!/\brequire\s+[^;]*config\/config\.php/.test(src), `Bare require config/config.php in ${pf}`);
   }
+});
+check('Temporary api/diag-db.php is token-gated and never exposes DB_PASS', () => {
+  const diag = fs.readFileSync(path.join(root, 'api/diag-db.php'), 'utf8');
+  assert.ok(diag.includes('hash_equals(HV_DIAG_TEMP_TOKEN'));
+  assert.ok(diag.includes('[REDACTED_USER]'));
+  assert.ok(!diag.includes("echo json_encode(\$config"));
 });
 
 console.log(`\nALL ${passed} VERIFICATION CHECKS PASSED.`);

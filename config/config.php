@@ -22,15 +22,46 @@ if (!defined('LOG_PATH')) {
 
 if (!function_exists('hv_load_env')) {
     /**
-     * Parse .env file into $_ENV and getenv() if present.
+     * Parse .env file into authoritative $__hv_dotenv map, $_ENV, and getenv().
+     * Strips UTF-8 BOM, handles quotes cleanly, and prevents stale host env vars
+     * from overriding explicit values in public_html/.env.
      */
     function hv_load_env(string $envFile): void
     {
-        if (!is_file($envFile) || !is_readable($envFile)) {
+        if (!isset($GLOBALS['__hv_dotenv']) || !is_array($GLOBALS['__hv_dotenv'])) {
+            $GLOBALS['__hv_dotenv'] = [];
+        }
+        if (!isset($GLOBALS['__hv_env_meta']) || !is_array($GLOBALS['__hv_env_meta'])) {
+            $GLOBALS['__hv_env_meta'] = [
+                'env_file_exists' => false,
+                'env_file_readable' => false,
+                'had_utf8_bom' => false,
+                'host_pre_existing_keys' => [],
+                'dotenv_keys' => [],
+            ];
+        }
+
+        $exists = is_file($envFile);
+        $readable = $exists && is_readable($envFile);
+        $GLOBALS['__hv_env_meta']['env_file_exists'] = $exists;
+        $GLOBALS['__hv_env_meta']['env_file_readable'] = $readable;
+
+        if (!$readable) {
             return;
         }
 
-        $lines = file($envFile, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES);
+        $rawContent = file_get_contents($envFile);
+        if ($rawContent === false) {
+            return;
+        }
+
+        // Strip UTF-8 BOM if present (common when created via File Manager / Windows editors)
+        if (str_starts_with($rawContent, "\xEF\xBB\xBF")) {
+            $rawContent = substr($rawContent, 3);
+            $GLOBALS['__hv_env_meta']['had_utf8_bom'] = true;
+        }
+
+        $lines = preg_split("/\r\n|\n|\r/", $rawContent);
         if ($lines === false) {
             return;
         }
@@ -40,20 +71,40 @@ if (!function_exists('hv_load_env')) {
             if ($trimmed === '' || str_starts_with($trimmed, '#')) {
                 continue;
             }
+            if (str_starts_with($trimmed, 'export ')) {
+                $trimmed = trim(substr($trimmed, 7));
+            }
             $pos = strpos($trimmed, '=');
             if ($pos === false) {
                 continue;
             }
+
             $key = trim(substr($trimmed, 0, $pos));
             $val = trim(substr($trimmed, $pos + 1));
-            if ((str_starts_with($val, '"') && str_ends_with($val, '"')) ||
-                (str_starts_with($val, "'") && str_ends_with($val, "'"))) {
+
+            if ($key === '') {
+                continue;
+            }
+
+            if ((str_starts_with($val, '"') && str_ends_with($val, '"') && strlen($val) >= 2) ||
+                (str_starts_with($val, "'") && str_ends_with($val, "'") && strlen($val) >= 2)) {
                 $val = substr($val, 1, -1);
+            } elseif (preg_match('/^([^\s#]+)\s+#.*$/', $val, $m)) {
+                // Strip inline comment only when separated by whitespace (preserves '#' inside passwords)
+                $val = $m[1];
             }
-            if (!array_key_exists($key, $_ENV)) {
-                $_ENV[$key] = $val;
-                putenv("$key=$val");
+
+            if (array_key_exists($key, $_ENV) || getenv($key) !== false) {
+                $GLOBALS['__hv_env_meta']['host_pre_existing_keys'][$key] = true;
             }
+
+            $GLOBALS['__hv_dotenv'][$key] = $val;
+            $GLOBALS['__hv_env_meta']['dotenv_keys'][$key] = true;
+
+            // Let explicit .env values take precedence over stale/empty host environment variables
+            $_ENV[$key] = $val;
+            $_SERVER[$key] = $val;
+            putenv("$key=$val");
         }
     }
 }
@@ -61,8 +112,21 @@ if (!function_exists('hv_load_env')) {
 if (!function_exists('hv_env')) {
     function hv_env(string $key, string $default = ''): string
     {
-        $val = $_ENV[$key] ?? getenv($key);
+        if (isset($GLOBALS['__hv_dotenv'][$key]) && $GLOBALS['__hv_dotenv'][$key] !== '') {
+            return (string)$GLOBALS['__hv_dotenv'][$key];
+        }
+        $val = $_ENV[$key] ?? ($_SERVER[$key] ?? getenv($key));
         return ($val !== false && $val !== null && $val !== '') ? (string)$val : $default;
+    }
+}
+
+if (!function_exists('hv_env_meta')) {
+    /**
+     * Safe non-secret metadata about .env loading for diagnostics.
+     */
+    function hv_env_meta(): array
+    {
+        return $GLOBALS['__hv_env_meta'] ?? [];
     }
 }
 
