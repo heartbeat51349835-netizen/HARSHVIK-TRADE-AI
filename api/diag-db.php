@@ -4,7 +4,7 @@
  *
  * Protected by a temporary access token.
  * NEVER outputs passwords, usernames, DB names, host strings, or .env values.
- * Performs a read-only PDO connection check without modifying the database.
+ * Performs read-only PDO connection checks without modifying the database.
  * DELETE THIS FILE IMMEDIATELY AFTER DEBUGGING IS COMPLETE.
  */
 
@@ -40,58 +40,62 @@ foreach ($dbKeys as $k) {
         'present_in_dotenv' => $inDotenv,
         'non_empty_loaded' => ($val !== ''),
         'length' => strlen($val),
+        'has_whitespace' => (preg_match('/\s/', $val) === 1),
         'host_env_pre_existed' => !empty($meta['host_pre_existing_keys'][$k]),
     ];
 }
 
-// Also report if fallback defaults are active (which commonly triggers MySQL 1045 on Hostinger)
 $db = $config['db'];
-$usingDefaultUser = ($db['user'] === 'root');
-$usingEmptyPass = ($db['pass'] === '');
-$usingDefaultName = ($db['name'] === 'harshvik_ai');
 
-$pdoResult = [
-    'connected' => false,
-    'sqlstate' => null,
-    'mysql_error_code' => null,
-    'sanitized_error' => null,
-];
+$runPdoTest = static function (string $host) use ($db): array {
+    $res = [
+        'connected' => false,
+        'sqlstate' => null,
+        'mysql_error_code' => null,
+        'sanitized_error' => null,
+    ];
+    try {
+        $dsn = sprintf(
+            'mysql:host=%s;port=%s;dbname=%s;charset=%s',
+            $host,
+            $db['port'],
+            $db['name'],
+            $db['charset']
+        );
+        $pdo = new PDO($dsn, $db['user'], $db['pass'], [
+            PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
+            PDO::ATTR_TIMEOUT => 5,
+        ]);
+        $res['connected'] = true;
+        $pdo = null;
+    } catch (PDOException $e) {
+        $sqlState = (string)($e->errorInfo[0] ?? $e->getCode());
+        $driverCode = isset($e->errorInfo[1]) ? (int)$e->errorInfo[1] : null;
+        $rawMsg = $e->getMessage();
 
-try {
-    $dsn = sprintf(
-        'mysql:host=%s;port=%s;dbname=%s;charset=%s',
-        $db['host'],
-        $db['port'],
-        $db['name'],
-        $db['charset']
-    );
-    $pdo = new PDO($dsn, $db['user'], $db['pass'], [
-        PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
-        PDO::ATTR_TIMEOUT => 5,
-    ]);
-    $pdoResult['connected'] = true;
-    $pdo = null;
-} catch (PDOException $e) {
-    $sqlState = (string)($e->errorInfo[0] ?? $e->getCode());
-    $driverCode = isset($e->errorInfo[1]) ? (int)$e->errorInfo[1] : null;
-    $rawMsg = $e->getMessage();
+        $sanitized = preg_replace("/'[^']*'@'[^']*'/u", "'[REDACTED_USER]'@'[REDACTED_HOST]'", $rawMsg);
+        if ($db['user'] !== '') {
+            $sanitized = str_replace($db['user'], '[REDACTED_USER]', (string)$sanitized);
+        }
+        if ($db['name'] !== '') {
+            $sanitized = str_replace($db['name'], '[REDACTED_DB]', (string)$sanitized);
+        }
+        if ($host !== '') {
+            $sanitized = str_replace($host, '[REDACTED_HOST]', (string)$sanitized);
+        }
 
-    // Strip any username/host/database literals from PDO error message before returning
-    $sanitized = preg_replace("/'[^']*'@'[^']*'/u", "'[REDACTED_USER]'@'[REDACTED_HOST]'", $rawMsg);
-    if ($db['user'] !== '') {
-        $sanitized = str_replace($db['user'], '[REDACTED_USER]', (string)$sanitized);
+        $res['sqlstate'] = $sqlState;
+        $res['mysql_error_code'] = $driverCode;
+        $res['sanitized_error'] = $sanitized;
     }
-    if ($db['name'] !== '') {
-        $sanitized = str_replace($db['name'], '[REDACTED_DB]', (string)$sanitized);
-    }
-    if ($db['host'] !== '') {
-        $sanitized = str_replace($db['host'], '[REDACTED_HOST]', (string)$sanitized);
-    }
+    return $res;
+};
 
-    $pdoResult['sqlstate'] = $sqlState;
-    $pdoResult['mysql_error_code'] = $driverCode;
-    $pdoResult['sanitized_error'] = $sanitized;
-}
+$pdoResult = $runPdoTest($db['host']);
+$altHost = ($db['host'] === '127.0.0.1') ? 'localhost' : (($db['host'] === 'localhost') ? '127.0.0.1' : null);
+$altPdoResult = $altHost !== null ? $runPdoTest($altHost) : null;
+
+$userFirstChar = $db['user'] !== '' ? $db['user'][0] : null;
 
 echo json_encode([
     'success' => true,
@@ -103,13 +107,19 @@ echo json_encode([
         'readable' => (bool)($meta['env_file_readable'] ?? false),
         'had_utf8_bom' => (bool)($meta['had_utf8_bom'] ?? false),
     ],
-    'fallback_defaults_active' => [
-        'using_default_root_user' => $usingDefaultUser,
-        'using_empty_password' => $usingEmptyPass,
-        'using_default_db_name' => $usingDefaultName,
+    'db_user_checks' => [
+        'starts_with_lowercase_u' => ($userFirstChar === 'u'),
+        'starts_with_uppercase_u' => ($userFirstChar === 'U'),
+        'first_char' => $userFirstChar,
+        'length' => strlen($db['user']),
+        'contains_whitespace' => (preg_match('/\s/', $db['user']) === 1),
+    ],
+    'db_host_checks' => [
         'db_host_is_localhost' => ($db['host'] === 'localhost'),
         'db_host_is_loopback_ip' => ($db['host'] === '127.0.0.1'),
+        'port_is_3306' => ((string)$db['port'] === '3306'),
     ],
     'db_keys' => $keyPresence,
-    'pdo_test' => $pdoResult,
+    'pdo_test_configured_host' => $pdoResult,
+    'pdo_test_alternate_loopback_host' => $altPdoResult,
 ], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES);
