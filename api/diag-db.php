@@ -50,7 +50,10 @@ $redactError = static function (string $rawMsg, string $host) use ($db): string 
 };
 
 // 1. Inspect .env file fingerprint, duplicate keys, and raw vs parsed DB_PASS length (in memory only)
-$envPath = ROOT_PATH . DIRECTORY_SEPARATOR . '.env';
+$envScope = (string)($meta['env_file_scope'] ?? 'none');
+$envPath = ($envScope === 'parent')
+    ? dirname(ROOT_PATH) . DIRECTORY_SEPARATOR . '.env'
+    : ROOT_PATH . DIRECTORY_SEPARATOR . '.env';
 $realRoot = realpath(ROOT_PATH) ?: ROOT_PATH;
 $rootSegments = array_values(array_filter(explode(DIRECTORY_SEPARATOR, str_replace(['/', '\\'], DIRECTORY_SEPARATOR, $realRoot))));
 $rootPathTail = implode('/', array_slice($rootSegments, -2));
@@ -209,10 +212,12 @@ echo json_encode([
     'env_file' => [
         'exists' => (bool)($meta['env_file_exists'] ?? false),
         'readable' => (bool)($meta['env_file_readable'] ?? false),
+        'scope' => $envScope,
         'had_utf8_bom' => (bool)($meta['had_utf8_bom'] ?? false),
         'size_bytes' => $envSizeBytes,
         'modified_at_utc' => $envModifiedUtc,
         'duplicate_db_keys_detected' => !empty($duplicateDbKeys),
+        'missing_required_db_keys' => hv_config_missing_db_keys(),
     ],
     'db_user_checks' => [
         'starts_with_lowercase_u' => ($userFirstChar === 'u'),

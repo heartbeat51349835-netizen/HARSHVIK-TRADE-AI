@@ -24,9 +24,9 @@ if (!function_exists('hv_load_env')) {
     /**
      * Parse .env file into authoritative $__hv_dotenv map, $_ENV, and getenv().
      * Strips UTF-8 BOM, handles quotes cleanly, and prevents stale host env vars
-     * from overriding explicit values in public_html/.env.
+     * from overriding explicit values in .env.
      */
-    function hv_load_env(string $envFile): void
+    function hv_load_env(string $envFile, string $scope = 'root'): void
     {
         if (!isset($GLOBALS['__hv_dotenv']) || !is_array($GLOBALS['__hv_dotenv'])) {
             $GLOBALS['__hv_dotenv'] = [];
@@ -35,22 +35,24 @@ if (!function_exists('hv_load_env')) {
             $GLOBALS['__hv_env_meta'] = [
                 'env_file_exists' => false,
                 'env_file_readable' => false,
+                'env_file_scope' => 'none',
                 'had_utf8_bom' => false,
                 'host_pre_existing_keys' => [],
                 'dotenv_keys' => [],
             ];
         }
 
-        $exists = is_file($envFile);
-        $readable = $exists && is_readable($envFile);
+        $exists = @is_file($envFile);
+        $readable = $exists && @is_readable($envFile);
         $GLOBALS['__hv_env_meta']['env_file_exists'] = $exists;
         $GLOBALS['__hv_env_meta']['env_file_readable'] = $readable;
+        $GLOBALS['__hv_env_meta']['env_file_scope'] = $exists ? $scope : 'none';
 
         if (!$readable) {
             return;
         }
 
-        $rawContent = file_get_contents($envFile);
+        $rawContent = @file_get_contents($envFile);
         if ($rawContent === false) {
             return;
         }
@@ -129,13 +131,26 @@ if (!function_exists('hv_env_meta')) {
 
 if (!defined('HV_CONFIG_BOOTSTRAPPED')) {
     define('HV_CONFIG_BOOTSTRAPPED', true);
-    hv_load_env(ROOT_PATH . DIRECTORY_SEPARATOR . '.env');
-    date_default_timezone_set(hv_env('APP_TIMEZONE', 'Asia/Kolkata'));
+    $rootEnv = ROOT_PATH . DIRECTORY_SEPARATOR . '.env';
+    $parentEnv = dirname(ROOT_PATH) . DIRECTORY_SEPARATOR . '.env';
+    if (@is_file($rootEnv)) {
+        hv_load_env($rootEnv, 'root');
+    } elseif (@is_file($parentEnv)) {
+        hv_load_env($parentEnv, 'parent');
+    } else {
+        hv_load_env($rootEnv, 'none');
+    }
+
+    $tz = hv_env('APP_TIMEZONE', 'Asia/Kolkata');
+    if (!@date_default_timezone_set($tz)) {
+        date_default_timezone_set('Asia/Kolkata');
+    }
 }
 
 if (!function_exists('hv_config')) {
     /**
      * Return cached platform configuration array safely without re-including config.php.
+     * Never falls back to localhost, root, or placeholder DB names in production.
      */
     function hv_config(): array
     {
@@ -144,20 +159,23 @@ if (!function_exists('hv_config')) {
             return $cached;
         }
 
+        $appEnv = strtolower(hv_env('APP_ENV', 'production'));
+        $isProduction = ($appEnv === 'production');
+
         $cached = [
             'app' => [
                 'name' => 'HARSHVIK AI',
-                'env' => hv_env('APP_ENV', 'production'),
-                'url' => rtrim(hv_env('APP_URL', 'http://localhost'), '/'),
-                'key' => hv_env('APP_KEY', 'change-this-fallback-dev-key-in-env'),
-                'session_lifetime' => (int)hv_env('SESSION_LIFETIME_SECONDS', '86400'),
-                'max_upload_bytes' => (int)hv_env('MAX_UPLOAD_BYTES', '8388608'),
+                'env' => $appEnv,
+                'url' => rtrim(hv_env('APP_URL', $isProduction ? '' : 'http://localhost'), '/'),
+                'key' => hv_env('APP_KEY', ''),
+                'session_lifetime' => max(300, (int)hv_env('SESSION_LIFETIME_SECONDS', '86400')),
+                'max_upload_bytes' => max(1048576, (int)hv_env('MAX_UPLOAD_BYTES', '8388608')),
             ],
             'db' => [
-                'host' => hv_env('DB_HOST', '127.0.0.1'),
+                'host' => hv_env('DB_HOST', $isProduction ? '' : '127.0.0.1'),
                 'port' => hv_env('DB_PORT', '3306'),
-                'name' => hv_env('DB_NAME', 'harshvik_ai'),
-                'user' => hv_env('DB_USER', 'root'),
+                'name' => hv_env('DB_NAME', ''),
+                'user' => hv_env('DB_USER', ''),
                 'pass' => hv_env('DB_PASS', ''),
                 'charset' => 'utf8mb4',
             ],
@@ -197,6 +215,29 @@ if (!function_exists('hv_config')) {
         ];
 
         return $cached;
+    }
+}
+
+if (!function_exists('hv_config_missing_db_keys')) {
+    /**
+     * Return names of required DB environment variables that are empty/missing.
+     */
+    function hv_config_missing_db_keys(): array
+    {
+        $db = hv_config()['db'];
+        $required = [
+            'DB_HOST' => $db['host'],
+            'DB_NAME' => $db['name'],
+            'DB_USER' => $db['user'],
+            'DB_PASS' => $db['pass'],
+        ];
+        $missing = [];
+        foreach ($required as $envKey => $val) {
+            if ($val === '') {
+                $missing[] = $envKey;
+            }
+        }
+        return $missing;
     }
 }
 

@@ -60,9 +60,13 @@ try {
 
     Response::error("API endpoint '/api/{$route}' not found.", 404, 'ROUTE_NOT_FOUND');
 } catch (PDOException $e) {
-    error_log('Database error: ' . $e->getMessage());
-    Response::error('Database error occurred. Verify MySQL configuration and schema installation.', 500, 'DB_ERROR');
+    $sqlState = (string)($e->errorInfo[0] ?? $e->getCode());
+    $driverCode = isset($e->errorInfo[1]) ? (string)$e->errorInfo[1] : 'unknown';
+    error_log(sprintf('HARSHVIK DB error SQLSTATE[%s] code=%s', $sqlState, $driverCode));
+    Response::error('Database connection or query error. Verify .env database configuration and schema installation.', 503, 'DB_ERROR');
 } catch (Throwable $e) {
-    error_log('Unhandled API error: ' . $e->getMessage());
-    Response::error('Internal server error: ' . $e->getMessage(), 500, 'SERVER_ERROR');
+    error_log('HARSHVIK API error [' . get_class($e) . ']');
+    $isProd = (hv_config()['app']['env'] ?? 'production') === 'production';
+    $msg = $isProd ? 'Internal server error.' : ('Internal server error: ' . $e->getMessage());
+    Response::error($msg, 500, 'SERVER_ERROR');
 }

@@ -12,23 +12,52 @@ class Database
     public static function getConnection(): PDO
     {
         if (self::$instance === null) {
+            if (!extension_loaded('pdo_mysql')) {
+                throw new RuntimeException('PHP pdo_mysql extension is not enabled on this server.');
+            }
+
             require_once dirname(__DIR__) . '/config/config.php';
+            $missing = hv_config_missing_db_keys();
+            if (!empty($missing)) {
+                throw new RuntimeException(
+                    'Missing required database configuration in .env: ' . implode(', ', $missing)
+                );
+            }
+
             $config = hv_config();
             $db = $config['db'];
-            $dsn = sprintf(
-                'mysql:host=%s;port=%s;dbname=%s;charset=%s',
-                $db['host'],
-                $db['port'],
-                $db['name'],
-                $db['charset']
-            );
+
+            // For localhost, MySQL pdo_mysql uses Unix domain socket; for TCP hosts/IPs include port
+            if ($db['host'] === 'localhost') {
+                $dsn = sprintf(
+                    'mysql:host=localhost;dbname=%s;charset=%s',
+                    $db['name'],
+                    $db['charset']
+                );
+            } else {
+                $dsn = sprintf(
+                    'mysql:host=%s;port=%s;dbname=%s;charset=%s',
+                    $db['host'],
+                    $db['port'],
+                    $db['name'],
+                    $db['charset']
+                );
+            }
+
             self::$instance = new PDO($dsn, $db['user'], $db['pass'], [
                 PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
                 PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
                 PDO::ATTR_EMULATE_PREPARES => false,
+                PDO::ATTR_TIMEOUT => 5,
             ]);
         }
         return self::$instance;
+    }
+
+    public static function ping(): bool
+    {
+        self::getConnection()->query('SELECT 1');
+        return true;
     }
 
     public static function fetchOne(string $sql, array $params = []): ?array

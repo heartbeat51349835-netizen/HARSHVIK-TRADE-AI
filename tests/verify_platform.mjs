@@ -135,16 +135,24 @@ check('.env.example includes MessageCentral placeholders without secrets', () =>
   assert.ok(envEx.includes('MESSAGECENTRAL_EMAIL=\n') || envEx.includes('MESSAGECENTRAL_EMAIL=\r\n'));
   assert.ok(envEx.includes('MESSAGECENTRAL_BASE_URL=https://cpaas.messagecentral.com'));
 });
-check('config/config.php guards hv_load_env and no bare require config.php exists', () => {
+check('config/config.php guards hv_load_env, avoids prod DB fallbacks, and no bare require exists', () => {
   const cfg = fs.readFileSync(path.join(root, 'config/config.php'), 'utf8');
   assert.ok(cfg.includes("function_exists('hv_load_env')"));
   assert.ok(cfg.includes("function_exists('hv_config')"));
+  assert.ok(cfg.includes("function_exists('hv_config_missing_db_keys')"));
   assert.ok(cfg.includes('$GLOBALS[\'__hv_dotenv\']'));
   assert.ok(cfg.includes('\\xEF\\xBB\\xBF'));
+  assert.ok(!cfg.includes("hv_env('DB_USER', 'root')"), 'Must not fall back to root');
+  assert.ok(!cfg.includes("hv_env('DB_NAME', 'harshvik_ai')"), 'Must not fall back to harshvik_ai');
   for (const pf of phpFiles) {
     const src = fs.readFileSync(path.join(root, pf), 'utf8');
     assert.ok(!/\brequire\s+[^;]*config\/config\.php/.test(src), `Bare require config/config.php in ${pf}`);
   }
+});
+check('core/Database.php validates pdo_mysql and missing DB keys before PDO', () => {
+  const dbPhp = fs.readFileSync(path.join(root, 'core/Database.php'), 'utf8');
+  assert.ok(dbPhp.includes('hv_config_missing_db_keys'));
+  assert.ok(dbPhp.includes("extension_loaded('pdo_mysql')"));
 });
 check('Temporary api/diag-db.php is token-gated and never exposes DB_PASS', () => {
   const diag = fs.readFileSync(path.join(root, 'api/diag-db.php'), 'utf8');
