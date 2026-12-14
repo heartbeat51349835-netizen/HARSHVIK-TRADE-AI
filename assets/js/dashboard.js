@@ -7,6 +7,7 @@ const HVDash = {
     user: null,
     isAdmin: false,
     subscription: null,
+    accessPolicy: {},
     entitlements: [],
     tradingConfig: { markets: [], timeframes: [], concepts: [] },
     analyses: [],
@@ -19,27 +20,49 @@ const HVDash = {
     try {
       const me = await HVApi.get('auth/me');
       if (!me.data.authenticated) {
-        window.location.href = '/login.html';
+        window.location.replace('/login.html');
         return;
       }
       this.state.user = me.data.user;
       this.state.isAdmin = me.data.is_admin;
       this.state.subscription = me.data.active_subscription;
+      this.state.accessPolicy = me.data.access_policy || {};
       this.state.entitlements = me.data.feature_statuses || [];
       HVApi.csrfToken = me.data.csrf_token || '';
 
       document.getElementById('dd-user-name').textContent = this.state.user.full_name;
-      document.getElementById('dd-user-role').textContent = this.state.isAdmin ? 'Administrator (Unlimited Free)' : (this.state.subscription ? this.state.subscription.name : 'Free Trial Member');
+      document.getElementById('dd-user-role').textContent = this.state.isAdmin
+        ? 'Administrator (Unlimited Free)'
+        : this.state.accessPolicy.is_free_window_active
+          ? 'Temporarily Free Access'
+          : (this.state.subscription ? this.state.subscription.name : 'Free Trial Member');
       document.getElementById('user-initials').textContent = (this.state.user.full_name || 'TR').slice(0, 2).toUpperCase();
       if (this.state.isAdmin) {
         document.getElementById('admin-link-item').style.display = 'flex';
       }
 
-      const cfg = await HVApi.get('config/trading');
-      this.state.tradingConfig = cfg.data;
+      try {
+        const cfg = await HVApi.get('config/trading');
+        this.state.tradingConfig = cfg.data;
+      } catch {}
+
+      document.addEventListener('click', (ev) => {
+        const wrap = document.querySelector('.hv-dropdown-wrap');
+        const dd = document.getElementById('user-dropdown');
+        if (dd && wrap && !wrap.contains(ev.target)) {
+          dd.classList.remove('open');
+        }
+      });
+
+      window.addEventListener('hashchange', () => {
+        const hv = window.location.hash.replace('#', '') || 'overview';
+        if (hv !== this.state.currentView) {
+          this.go(hv);
+        }
+      });
 
       const hashView = window.location.hash.replace('#', '');
-      this.go(hashView || 'overview');
+      await this.go(hashView || 'overview');
     } catch (err) {
       document.getElementById('dash-main').innerHTML = `<div class="hv-card hv-banner-error">Session error: ${HVApi.escapeHtml(err.message)}. <a href="/login.html" class="btn btn-primary btn-sm">Sign In</a></div>`;
     }
@@ -83,13 +106,16 @@ const HVDash = {
     this.state.entitlements = res.data.features || [];
   },
 
-  go(view) {
+  async go(view) {
     this.state.currentView = view;
-    window.location.hash = view;
+    if (window.location.hash !== '#' + view) {
+      window.location.hash = view;
+    }
     document.querySelectorAll('.hv-sidebar-item').forEach(el => {
       el.classList.toggle('active', el.dataset.view === view);
     });
-    document.getElementById('dash-sidebar').classList.remove('open');
+    const sidebar = document.getElementById('dash-sidebar');
+    if (sidebar) sidebar.classList.remove('open');
 
     const map = {
       overview: () => this.renderOverview(),
@@ -107,7 +133,15 @@ const HVDash = {
       subscription: () => this.renderSubscription(),
       profile: () => this.renderProfile(),
     };
-    (map[view] || map.overview)();
+    try {
+      await (map[view] || map.overview)();
+    } catch (err) {
+      const main = document.getElementById('dash-main');
+      if (main) {
+        main.innerHTML = `<div class="hv-card hv-banner-error">Unable to load section: ${HVApi.escapeHtml(err.message || 'Unknown error')}</div>`;
+      }
+      HVApi.toast(err.message || 'Unable to load section', 'error');
+    }
   },
 
   // 1. DASHBOARD OVERVIEW (Matches Reference Layout & Radar Stats)
@@ -126,18 +160,25 @@ const HVDash = {
 
       const js = d.journal_stats;
       const chartEnt = this.getEntitlement('ai_chart_analysis');
+      const freeActive = Boolean(this.state.accessPolicy?.is_free_window_active);
+      const tierLabel = this.state.isAdmin
+        ? 'Admin Unlimited'
+        : freeActive
+          ? 'Temporarily Free Access'
+          : (this.state.subscription ? HVApi.escapeHtml(this.state.subscription.name) : 'Free First-Use Tier');
 
       main.innerHTML = `
         <div class="hv-flex-between" style="margin-bottom:20px;">
           <div>
             <h1 style="margin:0; font-size:24px;">Welcome, ${HVApi.escapeHtml(this.state.user.full_name)}</h1>
-            <div style="color:var(--text-muted); font-size:13px;">Subscription: <strong style="color:var(--text-primary);">${this.state.isAdmin ? 'Admin Unlimited' : (this.state.subscription ? HVApi.escapeHtml(this.state.subscription.name) : 'Free First-Use Tier')}</strong></div>
+            <div style="color:var(--text-muted); font-size:13px;">Access Status: <strong style="color:${freeActive ? 'var(--bullish)' : 'var(--text-primary)'};">${tierLabel}</strong></div>
           </div>
           <div style="display:flex; gap:8px;">
             <button class="btn btn-secondary" onclick="HVDash.go('mtf')">Multi-Timeframe</button>
             <button class="btn btn-primary" onclick="HVDash.go('analyzer')">+ New Chart Analysis</button>
           </div>
         </div>
+        ${freeActive ? `<div class="hv-banner hv-banner-free" style="margin-bottom:18px;"><span><strong>Temporarily Free Access Active</strong> — All platform modules are unlocked with zero payment or credit deductions.</span></div>` : ''}
 
         <div class="hv-grid-4" style="margin-bottom:20px;">
           <div class="hv-card hv-card-compact">
@@ -1287,14 +1328,24 @@ const HVDash = {
     `;
     document.getElementById('prof-form').addEventListener('submit', async (e) => {
       e.preventDefault();
-      await HVApi.patch('profile', {
-        full_name: document.getElementById('pf-name').value,
-        preferred_market: document.getElementById('pf-mkt').value,
-        preferred_timeframe: document.getElementById('pf-tf').value,
-        notification_email: document.getElementById('pf-ne').checked,
-        notification_whatsapp: document.getElementById('pf-nw').checked,
-      });
-      HVApi.toast('Profile updated.', 'success');
+      try {
+        const newName = document.getElementById('pf-name').value.trim();
+        await HVApi.patch('profile', {
+          full_name: newName,
+          preferred_market: document.getElementById('pf-mkt').value,
+          preferred_timeframe: document.getElementById('pf-tf').value,
+          notification_email: document.getElementById('pf-ne').checked,
+          notification_whatsapp: document.getElementById('pf-nw').checked,
+        });
+        if (newName) {
+          this.state.user.full_name = newName;
+          document.getElementById('dd-user-name').textContent = newName;
+          document.getElementById('user-initials').textContent = newName.slice(0, 2).toUpperCase();
+        }
+        HVApi.toast('Profile updated.', 'success');
+      } catch (err) {
+        HVApi.toast(err.message || 'Unable to update profile.', 'error');
+      }
     });
   },
 };

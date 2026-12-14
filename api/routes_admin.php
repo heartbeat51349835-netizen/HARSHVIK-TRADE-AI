@@ -458,8 +458,14 @@ function handle_admin_routes(string $method, string $route): bool
         );
 
         Database::execute(
-            'UPDATE website_settings SET setting_value = ? WHERE setting_key = "maintenance_mode"',
+            'INSERT INTO website_settings (setting_key, setting_value, setting_group) VALUES ("maintenance_mode", ?, "system")
+             ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)',
             [$globalMode === 'maintenance' ? '1' : '0']
+        );
+        Database::execute(
+            'INSERT INTO website_settings (setting_key, setting_value, setting_group) VALUES ("temporary_free_mode", ?, "monetization")
+             ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)',
+            [$tempFreeOn ? '1' : '0']
         );
 
         AccessControlService::logAccessChange(
@@ -485,7 +491,7 @@ function handle_admin_routes(string $method, string $route): bool
             'UPDATE access_policies SET global_mode = ?, temporary_free_mode = 0 WHERE policy_key = "default"',
             [$restoreMode]
         );
-        Database::execute('UPDATE website_settings SET setting_value = "0" WHERE setting_key = "maintenance_mode"');
+        Database::execute('UPDATE website_settings SET setting_value = "0" WHERE setting_key IN ("maintenance_mode", "temporary_free_mode")');
 
         AccessControlService::logAccessChange(
             (int)$admin['id'],

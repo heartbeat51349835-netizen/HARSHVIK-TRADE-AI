@@ -207,11 +207,16 @@ img {
 }
 
 .hv-btn-google {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   width: 100%;
-  min-height: 42px;
+  min-height: 44px;
+  padding: 10px 16px;
   background: #131314;
   color: #e3e3e3;
   border: 1px solid #3c4043;
+  font-size: 14px;
   font-weight: 500;
   gap: 10px;
 }

@@ -120,7 +120,12 @@ function handle_auth_routes(string $method, string $route): bool
         }
 
         $session = Auth::createSession($userId, 'phone_otp');
-        Response::success(['csrf_token' => $session['csrf_token'], 'redirect' => '/dashboard/'], 'Authenticated successfully.');
+        $isAdminUser = $user !== null && in_array((int)$user['role_id'], [1, 2], true)
+            && Database::fetchOne('SELECT id FROM admins WHERE user_id = ? LIMIT 1', [$userId]) !== null;
+        Response::success([
+            'csrf_token' => $session['csrf_token'],
+            'redirect' => $isAdminUser ? '/admin/' : '/dashboard/',
+        ], 'Authenticated successfully.');
     }
 
     // --- Google OAuth Start ---
@@ -194,17 +199,18 @@ function handle_auth_routes(string $method, string $route): bool
         }
 
         $userId = null;
+        $hasOAuthTable = hv_oauth_table_ready();
 
         try {
-            // 1. Primary lookup: existing linked identity in oauth_accounts
-            $linked = Database::fetchOne(
+            // 1. Primary lookup: existing linked identity in oauth_accounts (when migrated)
+            $linked = $hasOAuthTable ? Database::fetchOne(
                 'SELECT oa.id AS oauth_id, u.id AS user_id, u.role_id, u.account_status
                  FROM oauth_accounts oa
                  INNER JOIN users u ON u.id = oa.user_id
                  WHERE oa.provider = "google" AND oa.provider_user_id = ?
                  LIMIT 1',
                 [$profile['sub']]
-            );
+            ) : null;
 
             if ($linked !== null) {
                 if (in_array((int)$linked['role_id'], [1, 2], true)) {
@@ -224,7 +230,7 @@ function handle_auth_routes(string $method, string $route): bool
                 );
                 AuditLogger::log($userId, 'customer', 'customer_login_google');
             } else {
-                // 2. Fallback lookup: legacy users.google_sub -> backfill oauth_accounts
+                // 2. Fallback lookup: legacy users.google_sub -> backfill oauth_accounts if available
                 $legacyUser = Database::fetchOne('SELECT * FROM users WHERE google_sub = ? LIMIT 1', [$profile['sub']]);
                 if ($legacyUser !== null) {
                     if (in_array((int)$legacyUser['role_id'], [1, 2], true)) {
@@ -234,12 +240,14 @@ function handle_auth_routes(string $method, string $route): bool
                         $redirectErr('account_inactive');
                     }
                     $userId = (int)$legacyUser['id'];
-                    Database::execute(
-                        'INSERT INTO oauth_accounts (user_id, provider, provider_user_id, email, email_verified, full_name, avatar_url, last_login_at)
-                         VALUES (?, "google", ?, ?, 1, ?, ?, NOW())
-                         ON DUPLICATE KEY UPDATE email = VALUES(email), full_name = VALUES(full_name), avatar_url = VALUES(avatar_url), last_login_at = NOW()',
-                        [$userId, $profile['sub'], $profile['email'], $profile['name'], $profile['picture']]
-                    );
+                    if ($hasOAuthTable) {
+                        Database::execute(
+                            'INSERT INTO oauth_accounts (user_id, provider, provider_user_id, email, email_verified, full_name, avatar_url, last_login_at)
+                             VALUES (?, "google", ?, ?, 1, ?, ?, NOW())
+                             ON DUPLICATE KEY UPDATE email = VALUES(email), full_name = VALUES(full_name), avatar_url = VALUES(avatar_url), last_login_at = NOW()',
+                            [$userId, $profile['sub'], $profile['email'], $profile['name'], $profile['picture']]
+                        );
+                    }
                     Database::execute(
                         'UPDATE users SET email_verified_at = COALESCE(email_verified_at, NOW()), avatar_url = COALESCE(avatar_url, ?) WHERE id = ?',
                         [$profile['picture'], $userId]
@@ -256,10 +264,10 @@ function handle_auth_routes(string $method, string $route): bool
                         if ($existing['account_status'] !== 'active') {
                             $redirectErr('account_inactive');
                         }
-                        $existingOauth = Database::fetchOne(
+                        $existingOauth = $hasOAuthTable ? Database::fetchOne(
                             'SELECT provider_user_id FROM oauth_accounts WHERE user_id = ? AND provider = "google" LIMIT 1',
                             [(int)$existing['id']]
-                        );
+                        ) : null;
                         if (($existingOauth !== null && $existingOauth['provider_user_id'] !== $profile['sub'])
                             || (!empty($existing['google_sub']) && $existing['google_sub'] !== $profile['sub'])) {
                             AuditLogger::log((int)$existing['id'], 'customer', 'google_account_conflict');
@@ -271,11 +279,13 @@ function handle_auth_routes(string $method, string $route): bool
                         }
 
                         $userId = (int)$existing['id'];
-                        Database::execute(
-                            'INSERT INTO oauth_accounts (user_id, provider, provider_user_id, email, email_verified, full_name, avatar_url, last_login_at)
-                             VALUES (?, "google", ?, ?, 1, ?, ?, NOW())',
-                            [$userId, $profile['sub'], $profile['email'], $profile['name'], $profile['picture']]
-                        );
+                        if ($hasOAuthTable) {
+                            Database::execute(
+                                'INSERT INTO oauth_accounts (user_id, provider, provider_user_id, email, email_verified, full_name, avatar_url, last_login_at)
+                                 VALUES (?, "google", ?, ?, 1, ?, ?, NOW())',
+                                [$userId, $profile['sub'], $profile['email'], $profile['name'], $profile['picture']]
+                            );
+                        }
                         Database::execute(
                             'UPDATE users SET google_sub = COALESCE(google_sub, ?), email_verified_at = COALESCE(email_verified_at, NOW()), avatar_url = COALESCE(avatar_url, ?) WHERE id = ?',
                             [$profile['sub'], $profile['picture'], $userId]
@@ -283,7 +293,7 @@ function handle_auth_routes(string $method, string $route): bool
                         AuditLogger::log($userId, 'customer', 'customer_linked_google', 'user', (string)$userId);
                     } else {
                         // 4. Create new customer account + oauth_accounts record atomically
-                        $pdo = Database::pdo();
+                        $pdo = Database::getConnection();
                         $pdo->beginTransaction();
                         try {
                             $userId = Database::insert(
@@ -299,11 +309,13 @@ function handle_auth_routes(string $method, string $route): bool
                                     Security::getClientIp(),
                                 ]
                             );
-                            Database::execute(
-                                'INSERT INTO oauth_accounts (user_id, provider, provider_user_id, email, email_verified, full_name, avatar_url, last_login_at)
-                                 VALUES (?, "google", ?, ?, 1, ?, ?, NOW())',
-                                [$userId, $profile['sub'], $profile['email'], $profile['name'], $profile['picture']]
-                            );
+                            if ($hasOAuthTable) {
+                                Database::execute(
+                                    'INSERT INTO oauth_accounts (user_id, provider, provider_user_id, email, email_verified, full_name, avatar_url, last_login_at)
+                                     VALUES (?, "google", ?, ?, 1, ?, ?, NOW())',
+                                    [$userId, $profile['sub'], $profile['email'], $profile['name'], $profile['picture']]
+                                );
+                            }
                             $pdo->commit();
                         } catch (Throwable $txErr) {
                             if ($pdo->inTransaction()) {
@@ -429,4 +441,13 @@ function handle_auth_routes(string $method, string $route): bool
     }
 
     return false;
+}
+
+function hv_oauth_table_ready(): bool
+{
+    try {
+        return Database::fetchOne('SHOW TABLES LIKE "oauth_accounts"') !== null;
+    } catch (Throwable) {
+        return false;
+    }
 }

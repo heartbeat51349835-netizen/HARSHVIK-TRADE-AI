@@ -118,6 +118,10 @@ INSERT IGNORE INTO `features_catalog` (`feature_key`, `name`, `description`, `fi
 ('trading_education', 'Trading Education', 'Rule-based SMC/ICT educational playbooks and reference guides', 1, 29.00, NULL, 100, 1000, 'starter', 1),
 ('user_dashboard', 'User Dashboard', 'Core customer workspace and analytics summary access', 1, 0.00, NULL, NULL, NULL, NULL, 1);
 
--- 6. Default Reversible Global Policy Row (Paid/Normal Mode by Default)
+-- 6. Default Reversible Global Policy Row (Temporary Free Mode ON, Paid Rules Preserved)
 INSERT IGNORE INTO `access_policies` (`policy_key`, `global_mode`, `temporary_free_mode`, `temp_free_scope`, `previous_mode`, `maintenance_message`, `auto_restore_paid`)
-VALUES ('default', 'paid_for_everyone', 0, 'everyone', 'paid_for_everyone', 'HARSHVIK GROUP is undergoing scheduled maintenance. Please check back shortly.', 1);
+VALUES ('default', 'free_for_everyone', 1, 'everyone', 'paid_for_everyone', 'HARSHVIK GROUP is undergoing scheduled maintenance. Please check back shortly.', 1);
+
+INSERT INTO `website_settings` (`setting_key`, `setting_value`, `setting_group`)
+VALUES ('temporary_free_mode', '1', 'monetization')
+ON DUPLICATE KEY UPDATE `setting_value` = '1';

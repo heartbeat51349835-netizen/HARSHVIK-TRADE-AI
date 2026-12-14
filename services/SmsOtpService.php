@@ -44,17 +44,17 @@ class SmsOtpService
         Security::enforceRateLimit('otp_ip_' . $ip, 12, 600);
         Security::enforceRateLimit('otp_phone_' . $phoneE164, 5, 600);
 
-        // Enforce resend cooldown
+        // Enforce resend cooldown using DB clock so PHP/MySQL timezones never skew
         $recent = Database::fetchOne(
-            'SELECT id, created_at, resend_count FROM otp_verifications
+            'SELECT id, TIMESTAMPDIFF(SECOND, created_at, NOW()) AS elapsed_sec, resend_count FROM otp_verifications
              WHERE phone_e164 = ? AND purpose = ? AND verified_at IS NULL
              ORDER BY id DESC LIMIT 1',
             [$phoneE164, $purpose]
         );
         if ($recent !== null) {
-            $elapsed = time() - strtotime($recent['created_at']);
-            if ($elapsed < $sms['resend_cooldown']) {
-                $wait = $sms['resend_cooldown'] - $elapsed;
+            $elapsed = max(0, (int)($recent['elapsed_sec'] ?? 0));
+            if ($elapsed < (int)$sms['resend_cooldown']) {
+                $wait = (int)$sms['resend_cooldown'] - $elapsed;
                 Response::error("Please wait {$wait}s before requesting another OTP.", 429, 'OTP_COOLDOWN');
             }
         }
@@ -71,7 +71,7 @@ class SmsOtpService
         self::ensureOtpSchema();
 
         $provider = strtolower((string)$sms['provider']);
-        $expiresAt = date('Y-m-d H:i:s', time() + $sms['expiry_seconds']);
+        $expirySec = max(60, (int)$sms['expiry_seconds']);
 
         if ($provider === 'messagecentral') {
             $mcResult = self::sendViaMessageCentral($sms, $phoneE164);
@@ -81,8 +81,8 @@ class SmsOtpService
 
             Database::execute(
                 'INSERT INTO otp_verifications (phone_e164, purpose, provider, verification_id, otp_hash, ip_address, expires_at)
-                 VALUES (?, ?, "messagecentral", ?, "PROVIDER_MANAGED", ?, ?)',
-                [$phoneE164, $purpose, $mcResult['verification_id'], $ip, $expiresAt]
+                 VALUES (?, ?, "messagecentral", ?, "PROVIDER_MANAGED", ?, DATE_ADD(NOW(), INTERVAL ? SECOND))',
+                [$phoneE164, $purpose, $mcResult['verification_id'], $ip, $expirySec]
             );
         } else {
             $otpCode = (string)random_int(100000, 999999);
@@ -95,8 +95,8 @@ class SmsOtpService
 
             Database::execute(
                 'INSERT INTO otp_verifications (phone_e164, purpose, provider, verification_id, otp_hash, ip_address, expires_at)
-                 VALUES (?, ?, ?, NULL, ?, ?, ?)',
-                [$phoneE164, $purpose, $provider, $otpHash, $ip, $expiresAt]
+                 VALUES (?, ?, ?, NULL, ?, ?, DATE_ADD(NOW(), INTERVAL ? SECOND))',
+                [$phoneE164, $purpose, $provider, $otpHash, $ip, $expirySec]
             );
         }
 
@@ -110,7 +110,7 @@ class SmsOtpService
     public static function verifyOtp(string $phoneE164, string $purpose, string $otpCode): bool
     {
         $row = Database::fetchOne(
-            'SELECT * FROM otp_verifications
+            'SELECT *, (expires_at < NOW()) AS is_expired FROM otp_verifications
              WHERE phone_e164 = ? AND purpose = ? AND verified_at IS NULL
              ORDER BY id DESC LIMIT 1',
             [$phoneE164, $purpose]
@@ -119,7 +119,7 @@ class SmsOtpService
         if ($row === null) {
             return false;
         }
-        if (strtotime($row['expires_at']) < time()) {
+        if (!empty($row['is_expired'])) {
             return false;
         }
         if ((int)$row['attempts'] >= (int)$row['max_attempts']) {

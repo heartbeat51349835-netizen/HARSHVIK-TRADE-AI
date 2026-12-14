@@ -156,9 +156,10 @@ INSERT INTO `website_settings` (`setting_key`, `setting_value`, `setting_group`)
 ('market_data_provider', 'not_configured', 'integrations'),
 ('economic_calendar_provider', 'not_configured', 'integrations'),
 ('sms_otp_provider', 'not_configured', 'integrations'),
+('temporary_free_mode', '1', 'monetization'),
 ('risk_disclaimer_banner', 'Trading stocks, forex, commodities, indices, and cryptocurrencies carries high risk. HARSHVIK AI provides rule-based educational structural analysis only and never guarantees profits or provides SEBI-registered investment advice.', 'compliance')
 ON DUPLICATE KEY UPDATE `setting_value` = VALUES(`setting_value`);
 
--- 10. Default Global Access Policy (Reversible Paid Mode by Default)
+-- 10. Default Global Access Policy (Reversible Temporary Free Mode ON, Paid Rules Preserved)
 INSERT IGNORE INTO `access_policies` (`policy_key`, `global_mode`, `temporary_free_mode`, `temp_free_scope`, `previous_mode`, `maintenance_message`, `auto_restore_paid`)
-VALUES ('default', 'paid_for_everyone', 0, 'everyone', 'paid_for_everyone', 'HARSHVIK GROUP is undergoing scheduled maintenance. Please check back shortly.', 1);
+VALUES ('default', 'free_for_everyone', 1, 'everyone', 'paid_for_everyone', 'HARSHVIK GROUP is undergoing scheduled maintenance. Please check back shortly.', 1);

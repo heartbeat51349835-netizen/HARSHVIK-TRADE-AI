@@ -162,11 +162,18 @@ if (!function_exists('hv_config')) {
         $appEnv = strtolower(hv_env('APP_ENV', 'production'));
         $isProduction = ($appEnv === 'production');
 
+        $appUrl = rtrim(hv_env('APP_URL', $isProduction ? '' : 'http://localhost'), '/');
+        $googleRedirect = hv_env('GOOGLE_REDIRECT_URI', '');
+        if (($googleRedirect === '' || str_contains($googleRedirect, 'yourdomain.com'))
+            && $appUrl !== '' && !str_contains($appUrl, 'yourdomain.com') && str_starts_with($appUrl, 'https://')) {
+            $googleRedirect = $appUrl . '/api/auth/google/callback';
+        }
+
         $cached = [
             'app' => [
                 'name' => 'HARSHVIK GROUP',
                 'env' => $appEnv,
-                'url' => rtrim(hv_env('APP_URL', $isProduction ? '' : 'http://localhost'), '/'),
+                'url' => $appUrl,
                 'key' => hv_env('APP_KEY', ''),
                 'session_lifetime' => max(300, (int)hv_env('SESSION_LIFETIME_SECONDS', '86400')),
                 'max_upload_bytes' => max(1048576, (int)hv_env('MAX_UPLOAD_BYTES', '8388608')),
@@ -187,7 +194,7 @@ if (!function_exists('hv_config')) {
             'google' => [
                 'client_id' => hv_env('GOOGLE_CLIENT_ID', ''),
                 'client_secret' => hv_env('GOOGLE_CLIENT_SECRET', ''),
-                'redirect_uri' => hv_env('GOOGLE_REDIRECT_URI', ''),
+                'redirect_uri' => $googleRedirect,
             ],
             'sms' => [
                 'provider' => hv_env('SMS_PROVIDER', 'none'),

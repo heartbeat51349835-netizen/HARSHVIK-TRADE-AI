@@ -213,20 +213,27 @@ check('Auth.php hardens OAuth PHP sessions, HTTPS proxy detection, and logout co
   assert.ok(auth.includes('regeneratePhpSession'));
   assert.ok(auth.includes('HTTP_X_FORWARDED_PROTO'));
 });
-check('routes_auth.php enforces single-use state, admin safeguard, conflict guard, and preserves OTP', () => {
+check('routes_auth.php enforces single-use state, admin safeguard, conflict guard, DB connection, and preserves OTP', () => {
   const rAuth = fs.readFileSync(path.join(root, 'api/routes_auth.php'), 'utf8');
   assert.ok(rAuth.includes("unset(\$_SESSION['google_oauth'])"));
   assert.ok(rAuth.includes('hash_equals($expectedState, $state)'));
   assert.ok(rAuth.includes('google_admin_blocked'));
   assert.ok(rAuth.includes('google_account_conflict'));
+  assert.ok(rAuth.includes('hv_oauth_table_ready'));
+  assert.ok(rAuth.includes('Database::getConnection()'));
+  assert.ok(!rAuth.includes('Database::pdo()'), 'Invalid Database::pdo() call must not exist');
   assert.ok(rAuth.includes('auth/otp/send') && rAuth.includes('auth/otp/verify'));
 });
-check('login.html and register.html provide Continue with Google UI and preserve OTP forms', () => {
+check('login.html matches simplified UI spec and register.html preserves Continue with Google & OTP', () => {
   const login = fs.readFileSync(path.join(root, 'login.html'), 'utf8');
   const reg = fs.readFileSync(path.join(root, 'register.html'), 'utf8');
-  assert.ok(login.includes('Continue with Google') && login.includes('hv-btn-google') && login.includes('HVApi.initGoogleAuth'));
-  assert.ok(reg.includes('Continue with Google') && reg.includes('hv-btn-google') && reg.includes('HVApi.initGoogleAuth'));
-  assert.ok(login.includes('otp-login-form') && reg.includes('reg-form'));
+  assert.ok(login.includes('Welcome Back') && login.includes('Sign in with Phone Number OTP or Google.'));
+  assert.ok(login.includes('Continue with Google') && login.includes('Verify &amp; Login'));
+  assert.ok(login.includes('hv-btn-google') && login.includes('HVApi.initGoogleAuth') && login.includes('otp-login-form'));
+  assert.ok(!login.includes('admin-login.html'), 'login.html must not contain Admin Login link');
+  assert.ok(!login.includes('Recover Account'), 'login.html must not contain Recover Account tab');
+  assert.ok(!login.includes('register.html'), 'login.html must not contain extra registration link');
+  assert.ok(reg.includes('Continue with Google') && reg.includes('hv-btn-google') && reg.includes('HVApi.initGoogleAuth') && reg.includes('reg-form'));
 });
 
 console.log('\n7. Verifying Access Control, Temporary Free Mode & Priority Engine...');
@@ -238,6 +245,9 @@ check('Migration 003_access_control_system.sql is strictly additive & preserves 
   assert.ok(!/\b(DROP\s+TABLE|TRUNCATE\s+TABLE|DELETE\s+FROM|ALTER\s+TABLE)\b/i.test(mig3), 'Migration 003 must not alter, truncate, or drop existing tables');
   assert.ok(mig3.includes('INSERT IGNORE INTO `features_catalog`'));
   assert.ok(mig3.includes('INSERT IGNORE INTO `access_policies`'));
+  const mig4 = fs.readFileSync(path.join(root, 'database/migrations/004_enable_temporary_free_mode.sql'), 'utf8');
+  assert.ok(mig4.includes("'free_for_everyone'") && mig4.includes('temporary_free_mode'));
+  assert.ok(!/\b(DROP\s+TABLE|TRUNCATE\s+TABLE|DELETE\s+FROM|ALTER\s+TABLE)\b/i.test(mig4));
 });
 check('AccessControlService implements 7-level priority, auto-expiry, user preview, and price overrides', () => {
   const ac = fs.readFileSync(path.join(root, 'core/AccessControlService.php'), 'utf8');

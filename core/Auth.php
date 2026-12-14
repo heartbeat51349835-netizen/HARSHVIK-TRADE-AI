@@ -49,12 +49,12 @@ class Auth
         $rawToken = bin2hex(random_bytes(32));
         $tokenHash = hash('sha256', $rawToken);
         $csrfToken = bin2hex(random_bytes(32));
-        $lifetime = $config['app']['session_lifetime'];
+        $lifetime = (int)$config['app']['session_lifetime'];
         $expiresAt = date('Y-m-d H:i:s', time() + $lifetime);
 
         Database::execute(
             'INSERT INTO authentication_records (user_id, auth_provider, session_token_hash, csrf_token, ip_address, user_agent, expires_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?)',
+             VALUES (?, ?, ?, ?, ?, ?, DATE_ADD(NOW(), INTERVAL ? SECOND))',
             [
                 $userId,
                 $provider,
@@ -62,7 +62,7 @@ class Auth
                 $csrfToken,
                 Security::getClientIp(),
                 substr($_SERVER['HTTP_USER_AGENT'] ?? 'unknown', 0, 500),
-                $expiresAt,
+                $lifetime,
             ]
         );
 

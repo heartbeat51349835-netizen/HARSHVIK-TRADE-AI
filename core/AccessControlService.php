@@ -30,17 +30,28 @@ class AccessControlService
     public static function getGlobalPolicy(): array
     {
         $fallbackMaint = '0';
+        $fallbackTempFree = '0';
         try {
-            $ws = Database::fetchOne('SELECT setting_value FROM website_settings WHERE setting_key = "maintenance_mode" LIMIT 1');
-            $fallbackMaint = (string)($ws['setting_value'] ?? '0');
+            $wsRows = Database::fetchAll(
+                'SELECT setting_key, setting_value FROM website_settings WHERE setting_key IN ("maintenance_mode", "temporary_free_mode")'
+            );
+            foreach ($wsRows as $wr) {
+                if ($wr['setting_key'] === 'maintenance_mode') {
+                    $fallbackMaint = (string)($wr['setting_value'] ?? '0');
+                } elseif ($wr['setting_key'] === 'temporary_free_mode') {
+                    $fallbackTempFree = (string)($wr['setting_value'] ?? '0');
+                }
+            }
         } catch (Throwable) {
         }
 
+        $isMaintFallback = ($fallbackMaint === '1');
+        $isTempFreeFallback = (!$isMaintFallback && $fallbackTempFree === '1');
         $default = [
             'id' => null,
             'policy_key' => 'default',
-            'global_mode' => $fallbackMaint === '1' ? 'maintenance' : 'paid_for_everyone',
-            'temporary_free_mode' => 0,
+            'global_mode' => $isMaintFallback ? 'maintenance' : ($isTempFreeFallback ? 'free_for_everyone' : 'paid_for_everyone'),
+            'temporary_free_mode' => $isTempFreeFallback ? 1 : 0,
             'temp_free_scope' => 'everyone',
             'previous_mode' => 'paid_for_everyone',
             'scope_config' => [],
@@ -49,7 +60,7 @@ class AccessControlService
             'expires_at' => null,
             'auto_restore_paid' => 1,
             'is_scheduled_pending' => false,
-            'is_free_window_active' => false,
+            'is_free_window_active' => $isTempFreeFallback,
             'table_ready' => false,
         ];
 
