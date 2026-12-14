@@ -68,7 +68,7 @@ const requiredFiles = [
   'api/index.php', 'api/routes_auth.php', 'api/routes_billing.php', 'api/routes_ai.php', 'api/routes_trading.php', 'api/routes_admin.php',
   'assets/css/theme.css', 'assets/js/api.js', 'assets/js/calculators.js', 'assets/js/annotator.js', 'assets/js/public-shell.js', 'assets/js/dashboard.js', 'assets/js/admin.js',
   'assets/images/hero-terminal.jpg', 'assets/images/ai-vision-scan.jpg', 'assets/images/smc-architecture.jpg', 'assets/images/favicon.svg', 'assets/images/logo-hg.svg',
-  'index.html', 'about.html', 'ai-analysis.html', 'features.html', 'tools.html', 'pricing.html', 'how-it-works.html',
+  'index.html', 'platform.html', 'about.html', 'ai-analysis.html', 'signals.html', 'features.html', 'tools.html', 'academy.html', 'pricing.html', 'how-it-works.html',
   'contact.html', 'faq.html', 'login.html', 'register.html', 'admin-login.html', 'terms.html', 'privacy.html', 'risk-disclaimer.html',
   'dashboard/index.html', 'admin/index.html',
 ];
@@ -289,7 +289,10 @@ check('Customer Dashboard & Pricing pages keep promotional free/trial labels rem
   assert.ok(!idx.includes('Free Trial'));
   assert.ok(!feat.includes('Free Trial'));
   assert.ok(ac.includes("\$fallbackTempFree = '1'"));
-  assert.ok(pricing.includes('billing/catalog') && dash.includes('billing/catalog') && dash.includes('Transaction History'));
+  const billingPhp = fs.readFileSync(path.join(root, 'api/routes_billing.php'), 'utf8');
+  assert.ok(billingPhp.includes('billing/catalog') && fs.existsSync(path.join(root, 'services/RazorpayService.php')));
+  assert.ok(!dash.includes('checkout.razorpay.com') && !dash.includes('renderSubscription'));
+  assert.ok(!idx.includes('/pricing.html'));
 });
 check('Phone normalization handles leading-zero 11-digit Indian numbers and Google OAuth uses signed fallback cookie', () => {
   const sec = fs.readFileSync(path.join(root, 'core/Security.php'), 'utf8');
@@ -381,6 +384,37 @@ check('Sidebar hierarchy distinguishes Workspace, Markets & Tools, Account and u
   assert.ok(dashHtml.includes('hv-avatar-btn') && !dashHtml.includes('>TR<'));
   assert.ok(dashJs.includes('getUserInitials') && dashJs.includes('renderUserAvatar'));
   assert.ok(css.includes('.hv-avatar-btn') && css.includes('border-left-color: #22c55e'));
+});
+
+console.log('\n11. Verifying Hybrid Theme, 5-Group Sidebar & Master Platform Foundation...');
+check('Public website uses clean hv-public Light Theme while Dashboard & Admin remain Dark', () => {
+  const pubFiles = ['index.html', 'platform.html', 'ai-analysis.html', 'signals.html', 'tools.html', 'academy.html', 'about.html', 'contact.html', 'faq.html', 'how-it-works.html', 'features.html', 'terms.html', 'privacy.html', 'risk-disclaimer.html', 'pricing.html', 'login.html', 'register.html', 'admin-login.html'];
+  for (const pf of pubFiles) {
+    const html = fs.readFileSync(path.join(root, pf), 'utf8');
+    assert.ok(html.includes('class="hv-public"'), `Missing hv-public class on ${pf}`);
+  }
+  const dashHtml = fs.readFileSync(path.join(root, 'dashboard/index.html'), 'utf8');
+  const admHtml = fs.readFileSync(path.join(root, 'admin/index.html'), 'utf8');
+  assert.ok(!dashHtml.includes('hv-public') && !admHtml.includes('hv-public'));
+  assert.ok(!dashHtml.includes('checkout.razorpay.com'));
+});
+check('Homepage includes Trade Smarter tagline, 10 structured sections & open nav links', () => {
+  const idx = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
+  const shell = fs.readFileSync(path.join(root, 'assets/js/public-shell.js'), 'utf8');
+  assert.ok(idx.includes('Trade Smarter.') && idx.includes('Analyze Better.'));
+  assert.ok(shell.includes('/platform.html') && shell.includes('/signals.html') && shell.includes('/academy.html'));
+  assert.ok(!shell.includes('/pricing.html'));
+});
+check('Dashboard sidebar includes exact 5 sections & top header breadcrumb', () => {
+  const dashHtml = fs.readFileSync(path.join(root, 'dashboard/index.html'), 'utf8');
+  for (const grp of ['Workspace', 'Markets &amp; Tools', 'Trading Management', 'Learning', 'Account']) {
+    assert.ok(dashHtml.includes(`<span>${grp}</span>`), `Missing sidebar group ${grp}`);
+  }
+  assert.ok(dashHtml.includes('dash-header-crumb'));
+});
+check('Trading config includes Monthly (MN) timeframe & dynamic upload limit', () => {
+  const tr = fs.readFileSync(path.join(root, 'api/routes_trading.php'), 'utf8');
+  assert.ok(tr.includes("'MN'") && tr.includes("'Monthly'") && tr.includes('max_upload_mb'));
 });
 
 console.log(`\nALL ${passed} VERIFICATION CHECKS PASSED.`);

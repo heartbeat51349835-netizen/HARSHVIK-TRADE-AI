@@ -1,14 +1,16 @@
 /**
- * HARSHVIK GROUP - Public Website Shared Navigation & Footer
+ * HARSHVIK GROUP - Public Website Shared Navigation & Footer (Light Theme)
  */
 
 (function () {
   const path = window.location.pathname.split('/').pop() || 'index.html';
   const navItems = [
     { href: '/index.html', label: 'Home' },
-    { href: '/ai-analysis.html', label: 'Chart Intelligence' },
+    { href: '/platform.html', label: 'Platform' },
+    { href: '/ai-analysis.html', label: 'AI Intelligence' },
+    { href: '/signals.html', label: 'Trading Signals' },
     { href: '/tools.html', label: 'Trading Tools' },
-    { href: '/pricing.html', label: 'Pricing' },
+    { href: '/academy.html', label: 'Academy' },
     { href: '/about.html', label: 'About' },
     { href: '/contact.html', label: 'Contact' },
   ];
@@ -72,7 +74,7 @@
   const footerTarget = document.getElementById('hv-public-footer');
   if (footerTarget) {
     footerTarget.innerHTML = `
-      <footer style="border-top:1px solid var(--border-subtle); background:var(--bg-canvas); padding:48px 0 32px; margin-top:64px;">
+      <footer style="border-top:1px solid var(--border-subtle); background:var(--bg-surface); padding:48px 0 32px; margin-top:64px;">
         <div class="hv-container">
           <div class="hv-grid-4" style="gap:28px; margin-bottom:36px;">
             <div>
@@ -81,17 +83,18 @@
                 <span>HARSHVIK GROUP</span>
               </div>
               <p style="color:var(--text-muted); font-size:13px; margin:0 0 12px;">
-                Technology, Trading Intelligence, and Digital Market Infrastructure.
+                Trade Smarter. Analyze Better. AI-powered chart intelligence, structured signals, calculators, and trading education.
               </p>
               <span class="hv-badge">HARSHVIK GROUP Platform</span>
             </div>
             <div>
               <div class="hv-micro-label" style="margin-bottom:10px;">Platform</div>
               <div style="display:flex; flex-direction:column; gap:7px; font-size:13px; color:var(--text-secondary);">
-                <a href="/ai-analysis.html">Chart Intelligence</a>
-                <a href="/features.html">Platform Capabilities</a>
-                <a href="/tools.html">Trading Calculators</a>
-                <a href="/pricing.html">Pricing & Plans</a>
+                <a href="/platform.html">Platform Overview</a>
+                <a href="/ai-analysis.html">AI Intelligence</a>
+                <a href="/signals.html">Trading Signals</a>
+                <a href="/tools.html">Trading Tools</a>
+                <a href="/academy.html">Trading Academy</a>
               </div>
             </div>
             <div>
@@ -104,9 +107,9 @@
               </div>
             </div>
             <div>
-              <div class="hv-micro-label" style="margin-bottom:10px;">Governance & Legal</div>
+              <div class="hv-micro-label" style="margin-bottom:10px;">Governance &amp; Legal</div>
               <div style="display:flex; flex-direction:column; gap:7px; font-size:13px; color:var(--text-secondary);">
-                <a href="/terms.html">Terms & Conditions</a>
+                <a href="/terms.html">Terms &amp; Conditions</a>
                 <a href="/privacy.html">Privacy Policy</a>
                 <a href="/risk-disclaimer.html">Risk Disclaimer</a>
                 <a href="/admin-login.html" style="color:var(--text-muted);">Admin Portal</a>
@@ -115,8 +118,8 @@
           </div>
 
           <div style="border-top:1px solid var(--border-subtle); padding-top:20px; display:flex; justify-content:space-between; flex-wrap:wrap; gap:12px; font-size:12px; color:var(--text-muted);">
-            <span>© ${new Date().getFullYear()} HARSHVIK GROUP. All rights reserved.</span>
-            <span>Educational & structural market analysis only. Trading involves substantial risk of loss.</span>
+            <span>&copy; ${new Date().getFullYear()} HARSHVIK GROUP. All rights reserved.</span>
+            <span>Educational &amp; structural market analysis only. Trading involves substantial risk of loss.</span>
           </div>
         </div>
       </footer>

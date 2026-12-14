@@ -260,10 +260,16 @@ class GeminiService
         $systemPrompt = self::buildChartSystemPrompt($inst, $enabledConcepts);
         $cleanQuestion = Security::sanitizeText($userQuestion, 500);
         $questionLine = $cleanQuestion !== '' ? ("\nUser Question: " . $cleanQuestion) : '';
+        $depthNorm = strtolower(trim($requestedDepth ?: (string)($inst['analysis_depth'] ?? 'institutional')));
+        $depthGuide = match ($depthNorm) {
+            'basic', 'concise', 'standard' => 'basic (concise overview: trend, bias, key support/resistance and major zones)',
+            'advanced', 'deep' => 'advanced (full SMC/ICT: trend, HH/HL/LH/LL, BOS, CHoCH, Order Blocks, FVG, BSL/SSL and key zones)',
+            default => 'institutional (comprehensive top-down SMC/ICT: market structure, internal/external liquidity, sweeps, OB/FVG, OTE & risk levels)',
+        };
         $userPrompt = sprintf(
             "Analyze this uploaded chart screenshot.\nMarket: %s\nInstrument: %s\nTimeframe: %s\nAnalysis Depth: %s%s\n\n" .
             "Strictly analyze ONLY what is visually verifiable in this screenshot. Never invent prices, levels, indicators, or patterns. " .
-            "Analyze visible market trend, market structure (HH/HL/LH/LL, BOS, CHoCH), support/resistance, Order Blocks, FVG, Liquidity (BSL/SSL), and candlestick patterns (limited strictly to enabled concepts).\n" .
+            "Analyze visible market trend, market structure (HH/HL/LH/LL, BOS, CHoCH), support/resistance, Order Blocks, FVG, Liquidity (BSL/SSL, Internal/External Liquidity), and candlestick patterns (limited strictly to enabled concepts).\n" .
             "Return strictly valid JSON with keys:\n" .
             "- image_quality: 'clear'|'unclear'|'insufficient'\n" .
             "- quality_note: string\n" .
@@ -273,7 +279,7 @@ class GeminiService
             "- hh_hl_lh_ll: string (swing progression e.g. 'HH / HL bullish sequence' ONLY if clear, else '')\n" .
             "- market_structure_summary: string\n" .
             "- candlestick_observations: string\n" .
-            "- liquidity_analysis: {buy_side_liquidity, sell_side_liquidity, liquidity_sweeps} (set unsupported subfields to '')\n" .
+            "- liquidity_analysis: {buy_side_liquidity, sell_side_liquidity, liquidity_sweeps, internal_external_liquidity} (set unsupported subfields to '')\n" .
             "- key_zones: array of {zone_type, price_or_region, rationale} ONLY if supported by the uploaded chart (empty array if none clear)\n" .
             "- trade_plan: {direction ('LONG'|'SHORT'|'NEUTRAL'|''), possible_entry, stop_loss, take_profit, risk_reward, invalidation_note} — ONLY include specific price values when the price axis and setup structure are clearly visible on the chart; otherwise set each unsupported price field to 'Not Identifiable from the uploaded chart.'\n" .
             "- points_of_interest: array of concise strings\n" .
@@ -285,7 +291,7 @@ class GeminiService
             $market,
             $instrument,
             $timeframe,
-            $requestedDepth ?: $inst['analysis_depth'],
+            $depthGuide,
             $questionLine,
             implode(', ', $enabledKeys)
         );
@@ -1051,6 +1057,9 @@ class GeminiService
         $sweeps = ($quality !== 'insufficient' && isset($allowedMap['liquidity_sweeps']))
             ? Security::sanitizeText((string)($rawLiq['liquidity_sweeps'] ?? ''), 240)
             : '';
+        $internalExternal = ($quality !== 'insufficient' && (isset($allowedMap['irl']) || isset($allowedMap['erl'])))
+            ? Security::sanitizeText((string)($rawLiq['internal_external_liquidity'] ?? ''), 240)
+            : '';
 
         $keyZones = [];
         if ($quality !== 'insufficient' && is_array($raw['key_zones'] ?? null)) {
@@ -1091,6 +1100,7 @@ class GeminiService
                 'buy_side_liquidity' => $bsl,
                 'sell_side_liquidity' => $ssl,
                 'liquidity_sweeps' => $sweeps,
+                'internal_external_liquidity' => $internalExternal,
             ],
             'key_zones' => $keyZones,
             'trade_direction' => $tradeDirection,

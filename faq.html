@@ -4,10 +4,10 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>FAQ — HARSHVIK GROUP</title>
-  <link rel="icon" type="image/svg+xml" href="/assets/images/favicon.svg?v=20261215d" />
-  <link rel="stylesheet" href="/assets/css/theme.css?v=20261215d" />
+  <link rel="icon" type="image/svg+xml" href="/assets/images/favicon.svg?v=20261215e" />
+  <link rel="stylesheet" href="/assets/css/theme.css?v=20261215e" />
 </head>
-<body>
+<body class="hv-public">
   <div id="hv-public-header"></div>
   <main class="hv-container" style="padding-top:48px; max-width:860px;">
     <div class="hv-badge" style="margin-bottom:12px;">Frequently Asked Questions</div>
@@ -15,14 +15,14 @@
     <div id="faq-list" style="display:flex; flex-direction:column; gap:12px;"></div>
   </main>
   <div id="hv-public-footer"></div>
-  <script src="/assets/js/public-shell.js?v=20261215d"></script>
+  <script src="/assets/js/public-shell.js?v=20261215e"></script>
   <script>
     const faqs = [
       ['What modules are included in HARSHVIK GROUP?', 'HARSHVIK GROUP includes Chart Intelligence, Multi-Timeframe Analysis, Interactive Chart Annotations, HARSHVIK GROUP Assistant, Market Scanner, 8 Trading Calculators, Trading Journal, and Watchlist Alerts.'],
       ['Does HARSHVIK GROUP invent prices if my screenshot is cropped?', 'No. Our Chart Intelligence analysis engine and backend validator strictly forbid fabricating prices or levels. If a structure or axis price cannot be read confidently, the report outputs "Not Identifiable from the uploaded chart."'],
       ['Which chart platforms and formats are supported?', 'Screenshots from TradingView, MetaTrader 4, MetaTrader 5, and broker charts in PNG, JPG, JPEG, or WEBP format up to 8 MB.'],
       ['How do I log in to my account?', 'You can sign in using Mobile Number OTP verification or Continue with Google (OAuth 2.0). Existing verified emails link cleanly without creating duplicate accounts.'],
-      ['How are payments verified?', 'All Razorpay subscription and single-feature payments are verified strictly on the server via HMAC-SHA256 signatures and webhooks before unlocking paid access.'],
+      ['Is HARSHVIK GROUP free to use?', 'Yes. All core workspace modules — Chart Intelligence, Multi-Timeframe Analysis, Trading Signals, Calculators, Journal, Portfolio Tracker, Backtesting, and Academy — are accessible for free, subject only to fair-use API rate limits.'],
       ['Does HARSHVIK GROUP guarantee trading profits?', 'No. HARSHVIK GROUP provides rule-based structural chart analysis and educational tools only. Trading carries substantial risk of loss.'],
     ];
     document.getElementById('faq-list').innerHTML = faqs.map(([q, a]) => `

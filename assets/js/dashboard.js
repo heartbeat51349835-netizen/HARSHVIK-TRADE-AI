@@ -33,7 +33,7 @@ const HVDash = {
       document.getElementById('dd-user-name').textContent = this.state.user.full_name;
       document.getElementById('dd-user-role').textContent = this.state.isAdmin
         ? 'Administrator'
-        : (this.state.subscription ? this.state.subscription.name : 'Member');
+        : 'Trader Account';
       this.renderUserAvatar(this.state.user.full_name, this.state.user.email);
       if (this.state.isAdmin) {
         document.getElementById('admin-link-item').style.display = 'flex';
@@ -119,23 +119,46 @@ const HVDash = {
     if (ent.allowed) {
       return '';
     }
-    const cls = (ent.status === 'MAINTENANCE' || ent.status === 'SUSPENDED' || ent.status === 'DISABLED')
-      ? 'hv-banner-error'
-      : 'hv-banner-paid';
-    const upgradeBtn = !['MAINTENANCE', 'SUSPENDED', 'DISABLED', 'LOCKED', 'QUOTA_EXCEEDED'].includes(ent.status)
-      ? `<div style="display:flex; gap:8px;">
-           <button class="btn btn-secondary btn-sm" onclick="HVDash.buyFeature('${featureKey}')">Unlock Once (₹${ent.effective_price_inr ?? ent.single_use_price_inr})</button>
-           <button class="btn btn-primary btn-sm" onclick="HVDash.go('subscription')">Upgrade Plan</button>
-         </div>`
-      : '';
+    if (ent.status !== 'MAINTENANCE' && ent.status !== 'SUSPENDED' && ent.status !== 'DISABLED') {
+      return '';
+    }
     return `
-      <div class="hv-banner ${cls}" style="margin-bottom:16px;">
+      <div class="hv-banner hv-banner-error" style="margin-bottom:16px;">
         <div>
           <span class="hv-badge hv-badge-warning" style="margin-right:8px;">${HVApi.escapeHtml(ent.status)}</span>
-          <span style="font-size:13px;">${HVApi.escapeHtml(ent.banner)}</span>
+          <span style="font-size:13px;">${HVApi.escapeHtml(ent.banner || 'This module is currently unavailable.')}</span>
         </div>
-        ${upgradeBtn}
       </div>`;
+  },
+
+  updateHeaderBreadcrumb(view) {
+    const crumbEl = document.getElementById('dash-header-crumb');
+    if (!crumbEl) return;
+    const labels = {
+      overview: ['Workspace', 'Dashboard Overview'],
+      analyzer: ['Workspace', 'AI Chart Analyzer'],
+      mtf: ['Workspace', 'Multi-Timeframe Analysis'],
+      assistant: ['Workspace', 'AI Trading Assistant'],
+      signals: ['Workspace', 'Trading Signals'],
+      scanner: ['Markets & Tools', 'Market Scanner'],
+      watchlist: ['Markets & Tools', 'Market Watchlist'],
+      tools: ['Markets & Tools', 'Trading Tools'],
+      calendar: ['Markets & Tools', 'Economic Calendar'],
+      journal: ['Trading Management', 'Trading Journal'],
+      portfolio: ['Trading Management', 'Portfolio Tracker'],
+      backtesting: ['Trading Management', 'Strategy Backtesting'],
+      history: ['Trading Management', 'Analysis History'],
+      bookmarks: ['Trading Management', 'Bookmarked Reports'],
+      academy: ['Learning', 'Trading Academy'],
+      progress: ['Learning', 'Learning Progress'],
+      profile: ['Account', 'Profile'],
+      settings: ['Account', 'Settings'],
+      notifications: ['Account', 'Notifications'],
+      security: ['Account', 'Security'],
+      support: ['Account', 'Support / Help'],
+    };
+    const pair = labels[view] || ['Workspace', 'Dashboard Overview'];
+    crumbEl.innerHTML = `<span>${HVApi.escapeHtml(pair[0])}</span><span>/</span><strong>${HVApi.escapeHtml(pair[1])}</strong>`;
   },
 
   async refreshEntitlements() {
@@ -147,6 +170,7 @@ const HVDash = {
     if (typeof view === 'string' && view.startsWith('history/')) {
       const uuid = view.slice('history/'.length);
       this.state.currentView = 'history';
+      this.updateHeaderBreadcrumb('history');
       document.querySelectorAll('.hv-sidebar-item').forEach(el => {
         el.classList.toggle('active', el.dataset.view === 'history');
       });
@@ -155,7 +179,12 @@ const HVDash = {
       return;
     }
 
+    if (view === 'subscription') {
+      view = 'overview';
+    }
+
     this.state.currentView = view;
+    this.updateHeaderBreadcrumb(view);
     if (window.location.hash !== '#' + view) {
       window.location.hash = view;
     }
@@ -169,16 +198,23 @@ const HVDash = {
       analyzer: () => this.renderAnalyzer(),
       mtf: () => this.renderMtf(),
       assistant: () => this.renderAssistant(),
+      signals: () => this.renderSignals(),
       scanner: () => this.renderScanner(),
       watchlist: () => this.renderWatchlist(),
       tools: () => this.renderTools(),
+      calendar: () => this.renderCalendar(),
       journal: () => this.renderJournal(),
+      portfolio: () => this.renderPortfolio(),
+      backtesting: () => this.renderBacktesting(),
       history: () => this.renderHistory(false),
       bookmarks: () => this.renderHistory(true),
-      calendar: () => this.renderCalendar(),
-      notifications: () => this.renderNotifications(),
-      subscription: () => this.renderSubscription(),
+      academy: () => this.renderAcademy(),
+      progress: () => this.renderLearningProgress(),
       profile: () => this.renderProfile(),
+      settings: () => this.renderSettings(),
+      notifications: () => this.renderNotifications(),
+      security: () => this.renderSecurity(),
+      support: () => this.renderSupport(),
     };
     try {
       await (map[view] || map.overview)();
@@ -1596,117 +1632,148 @@ const HVDash = {
     `;
   },
 
-  // 12. SUBSCRIPTION & FEATURE ACCESS MANAGEMENT
-  async renderSubscription() {
+  // TRADING SIGNALS CENTRE (Full module implemented in Phase 10)
+  renderSignals() {
+    document.getElementById('dash-main').innerHTML = `
+      <h1 style="margin:0 0 8px; font-size:24px;">Trading Signals Centre</h1>
+      <p style="color:var(--text-secondary); margin:0 0 18px;">Structured institutional trade setups reviewed and published by HARSHVIK GROUP analysts.</p>
+      <div class="hv-card"><div style="color:var(--text-muted); font-size:13px;">Loading Trading Signals Centre in next module rollout...</div></div>
+    `;
+  },
+
+  renderPortfolio() {
+    document.getElementById('dash-main').innerHTML = `
+      <h1 style="margin:0 0 8px; font-size:24px;">Portfolio Tracker</h1>
+      <p style="color:var(--text-secondary); margin:0 0 18px;">Holdings breakdown, transaction history, and capital allocation tracker.</p>
+      <div class="hv-card"><div style="color:var(--text-muted); font-size:13px;">Portfolio module ready for database integration.</div></div>
+    `;
+  },
+
+  renderBacktesting() {
+    document.getElementById('dash-main').innerHTML = `
+      <h1 style="margin:0 0 8px; font-size:24px;">Strategy Backtesting</h1>
+      <p style="color:var(--text-secondary); margin:0 0 18px;">Simulate SMC/ICT strategy parameters on historical series with clearly labeled simulation metrics.</p>
+      <div class="hv-card"><div style="color:var(--text-muted); font-size:13px;">Backtesting simulator loading in next rollout.</div></div>
+    `;
+  },
+
+  renderAcademy() {
+    document.getElementById('dash-main').innerHTML = `
+      <h1 style="margin:0 0 8px; font-size:24px;">Trading Academy</h1>
+      <p style="color:var(--text-secondary); margin:0 0 18px;">Structured lessons on Market Structure, Liquidity, Order Blocks, FVG, and Risk Management.</p>
+      <div class="hv-card"><div style="color:var(--text-muted); font-size:13px;">Academy curriculum loading in next rollout.</div></div>
+    `;
+  },
+
+  renderLearningProgress() {
+    document.getElementById('dash-main').innerHTML = `
+      <h1 style="margin:0 0 8px; font-size:24px;">Learning Progress</h1>
+      <p style="color:var(--text-secondary); margin:0 0 18px;">Track completed Trading Academy modules and concept assessments.</p>
+      <div class="hv-card"><div style="color:var(--text-muted); font-size:13px;">Learning Progress module loading in next rollout.</div></div>
+    `;
+  },
+
+  // ACCOUNT SETTINGS, SECURITY & SUPPORT
+  renderSettings() {
+    this.renderProfile(true);
+  },
+
+  renderSecurity() {
+    const u = this.state.user || {};
     const main = document.getElementById('dash-main');
-    const [cat, hist] = await Promise.all([HVApi.get('billing/catalog'), HVApi.get('billing/history')]);
-    const plans = (cat.data.plans || []).filter(p => p.price_inr > 0);
-    await this.refreshEntitlements();
-
-    const pol = cat.data.access_policy || {};
-    const polBanner = pol.global_mode === 'maintenance'
-      ? `<div class="hv-banner hv-banner-error" style="margin-bottom:16px;"><span>${HVApi.escapeHtml(pol.maintenance_message || 'Platform maintenance active.')}</span></div>`
-      : '';
-
     main.innerHTML = `
-      <h1 style="margin:0 0 16px; font-size:24px;">Subscription &amp; Module Access</h1>
-      ${polBanner}
-
-      <div class="hv-grid-3" style="margin-bottom:24px;">
-        ${plans.map(p => `
-          <div class="hv-card">
-            <div class="hv-micro-label">${HVApi.escapeHtml(p.name)}</div>
-            <div class="hv-metric-value" style="margin:8px 0;">₹${p.price_inr}<span style="font-size:13px; color:var(--text-muted);">/mo</span></div>
-            <ul style="font-size:12.5px; color:var(--text-secondary); padding-left:16px; margin-bottom:16px;">
-              ${(p.features || []).map(f => `<li>${HVApi.escapeHtml(f)}</li>`).join('')}
-            </ul>
-            <button class="btn btn-primary" style="width:100%;" onclick="HVDash.startCheckout('subscription', '${p.slug}')">Subscribe with Razorpay</button>
+      <h1 style="margin:0 0 8px; font-size:24px;">Account Security</h1>
+      <p style="color:var(--text-secondary); margin:0 0 18px;">Authentication methods, verified identifiers, and active workspace session controls.</p>
+      <div class="hv-grid-2">
+        <div class="hv-card">
+          <div class="hv-micro-label" style="margin-bottom:10px;">Verified Identity Methods</div>
+          <div style="display:flex; flex-direction:column; gap:12px;">
+            <div class="hv-flex-between" style="padding:10px 12px; border:1px solid var(--border-subtle); border-radius:6px; background:var(--bg-canvas);">
+              <div>
+                <div style="font-weight:600; font-size:13px;">Phone Number OTP</div>
+                <div style="font-size:12px; color:var(--text-muted);">${HVApi.escapeHtml(u.phone_e164 || 'Not linked')}</div>
+              </div>
+              <span class="hv-badge ${u.phone_e164 ? 'hv-badge-bullish' : ''}">${u.phone_e164 ? 'Verified' : 'Unlinked'}</span>
+            </div>
+            <div class="hv-flex-between" style="padding:10px 12px; border:1px solid var(--border-subtle); border-radius:6px; background:var(--bg-canvas);">
+              <div>
+                <div style="font-weight:600; font-size:13px;">Google OAuth 2.0</div>
+                <div style="font-size:12px; color:var(--text-muted);">${HVApi.escapeHtml(u.email || 'Not linked')}</div>
+              </div>
+              <span class="hv-badge ${u.email ? 'hv-badge-bullish' : ''}">${u.email ? 'Linked' : 'Unlinked'}</span>
+            </div>
           </div>
-        `).join('')}
-      </div>
-
-      <div class="hv-card" style="margin-bottom:20px;">
-        <h3 style="margin:0 0 12px;">Your Module Access Status</h3>
-        <div class="hv-table-wrap">
-          <table class="hv-table">
-            <thead><tr><th>Module</th><th>Status</th><th>Single-Use Rate</th><th>Action</th></tr></thead>
-            <tbody>
-              ${this.state.entitlements.map(f => `
-                <tr>
-                  <td><strong>${HVApi.escapeHtml(f.name)}</strong>${!f.allowed && f.banner ? `<div style="font-size:12px; color:var(--text-muted);">${HVApi.escapeHtml(f.banner)}</div>` : ''}</td>
-                  <td><span class="hv-badge ${f.allowed ? 'hv-badge-bullish' : 'hv-badge-warning'}">${HVApi.escapeHtml(f.allowed ? 'ACTIVE' : f.status)}</span></td>
-                  <td class="tabular-nums">₹${f.promo_price_inr ?? f.single_use_price_inr}</td>
-                  <td>${!f.allowed ? `<button class="btn btn-secondary btn-sm" onclick="HVDash.buyFeature('${f.feature_key}')">Unlock</button>` : 'Active'}</td>
-                </tr>
-              `).join('')}
-            </tbody>
-          </table>
         </div>
-      </div>
-
-      <div class="hv-card">
-        <h3 style="margin:0 0 12px;">Transaction History</h3>
-        <div class="hv-table-wrap">
-          <table class="hv-table">
-            <thead><tr><th>Date</th><th>Type</th><th>Target</th><th>Amount</th><th>Status</th></tr></thead>
-            <tbody>
-              ${(hist.data.payments || []).map(p => `
-                <tr><td>${p.created_at}</td><td>${p.payment_type}</td><td>${p.target_slug}</td><td class="tabular-nums">₹${p.amount_inr}</td><td><span class="hv-badge">${p.status}</span></td></tr>
-              `).join('') || '<tr><td colspan="5" style="color:var(--text-muted);">No payments recorded.</td></tr>'}
-            </tbody>
-          </table>
+        <div class="hv-card">
+          <div class="hv-micro-label" style="margin-bottom:10px;">Session &amp; CSRF Protection</div>
+          <p style="font-size:13px; color:var(--text-secondary); margin:0 0 14px;">
+            Your workspace session uses HttpOnly secure cookies, CSRF token validation, and automatic idle expiry protection.
+          </p>
+          <div style="display:flex; gap:10px; flex-wrap:wrap;">
+            <button type="button" class="btn btn-danger btn-sm" onclick="HVDash.logout()">Sign Out This Session</button>
+          </div>
         </div>
       </div>
     `;
   },
 
-  buyFeature(featureKey) {
-    this.startCheckout('feature_purchase', featureKey);
-  },
-
-  async startCheckout(paymentType, targetSlug) {
-    try {
-      const orderRes = await HVApi.post('billing/create-order', { payment_type: paymentType, target_slug: targetSlug });
-      const o = orderRes.data;
-      if (typeof Razorpay === 'undefined') {
-        HVApi.toast('Razorpay Checkout script failed to load.', 'error');
-        return;
+  renderSupport() {
+    const u = this.state.user || {};
+    const main = document.getElementById('dash-main');
+    main.innerHTML = `
+      <h1 style="margin:0 0 8px; font-size:24px;">Support &amp; Help Center</h1>
+      <p style="color:var(--text-secondary); margin:0 0 18px;">Send a question to the HARSHVIK GROUP team or review platform guidelines.</p>
+      <div class="hv-grid-2">
+        <div class="hv-card">
+          <h3 style="margin:0 0 12px;">Submit Support Request</h3>
+          <form id="dash-support-form" style="display:flex; flex-direction:column; gap:12px;">
+            <div class="hv-field"><label class="hv-micro-label">Subject</label><input id="sup-subject" class="hv-input" placeholder="Chart Analysis / Account / Feedback" required /></div>
+            <div class="hv-field"><label class="hv-micro-label">Message</label><textarea id="sup-msg" class="hv-textarea" placeholder="Describe how our team can help..." required></textarea></div>
+            <button type="submit" class="btn btn-primary">Send Request</button>
+            <div id="sup-status" style="font-size:12.5px;"></div>
+          </form>
+        </div>
+        <div class="hv-card">
+          <div class="hv-micro-label" style="margin-bottom:10px;">Quick References</div>
+          <ul style="margin:0; padding-left:18px; color:var(--text-secondary); font-size:13px; line-height:1.85;">
+            <li><strong>Chart Screenshots:</strong> Include visible price and time axes in PNG/JPG/JPEG/WEBP format for optimal SMC/ICT detection.</li>
+            <li><strong>Accuracy Guarantee:</strong> Structures not clearly visible return "Not Identifiable from the uploaded chart."</li>
+            <li><strong>Educational Use:</strong> All reports and signals are informational only and never constitute financial advice.</li>
+          </ul>
+          <div style="margin-top:16px; display:flex; gap:8px; flex-wrap:wrap;">
+            <a href="/faq.html" target="_blank" class="btn btn-secondary btn-sm">Open FAQ</a>
+            <a href="/risk-disclaimer.html" target="_blank" class="btn btn-secondary btn-sm">Risk Disclaimer</a>
+          </div>
+        </div>
+      </div>
+    `;
+    document.getElementById('dash-support-form').addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      const st = document.getElementById('sup-status');
+      try {
+        const res = await HVApi.post('contact', {
+          name: u.full_name || 'HARSHVIK Member',
+          email: u.email || 'member@harshvik.group',
+          phone: u.phone_e164 || '',
+          subject: document.getElementById('sup-subject').value,
+          message: document.getElementById('sup-msg').value,
+        });
+        st.style.color = 'var(--bullish)';
+        st.textContent = res.message || 'Support request submitted.';
+        ev.target.reset();
+      } catch (err) {
+        st.style.color = 'var(--bearish)';
+        st.textContent = err.message || 'Unable to submit support request.';
       }
-      const rzp = new Razorpay({
-        key: o.key_id,
-        amount: o.amount_paise,
-        currency: o.currency,
-        name: 'HARSHVIK GROUP',
-        description: `${paymentType}: ${targetSlug}`,
-        order_id: o.order_id,
-        handler: async (resp) => {
-          try {
-            const ver = await HVApi.post('billing/verify-payment', {
-              razorpay_order_id: resp.razorpay_order_id,
-              razorpay_payment_id: resp.razorpay_payment_id,
-              razorpay_signature: resp.razorpay_signature,
-            });
-            HVApi.toast(ver.message, 'success');
-            await this.refreshEntitlements();
-            this.renderSubscription();
-          } catch (err) {
-            HVApi.toast(err.message, 'error');
-          }
-        },
-        theme: { color: '#111215' },
-      });
-      rzp.open();
-    } catch (err) {
-      HVApi.toast(err.message, 'error');
-    }
+    });
   },
 
-  // 13. PROFILE & SETTINGS
-  renderProfile() {
+  // PROFILE & PREFERENCES
+  renderProfile(isSettingsTab = false) {
     const u = this.state.user;
     const main = document.getElementById('dash-main');
     main.innerHTML = `
-      <h1 style="margin:0 0 16px; font-size:24px;">Profile & Settings</h1>
+      <h1 style="margin:0 0 16px; font-size:24px;">${isSettingsTab ? 'Workspace Settings' : 'Profile &amp; Preferences'}</h1>
       <div class="hv-card" style="max-width:600px;">
         <form id="prof-form" style="display:flex; flex-direction:column; gap:14px;">
           <div class="hv-field"><label class="hv-micro-label">Full Name</label><input id="pf-name" class="hv-input" value="${HVApi.escapeHtml(u.full_name)}" required /></div>

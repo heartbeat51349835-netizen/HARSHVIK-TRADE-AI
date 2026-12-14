@@ -3,91 +3,38 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Pricing &amp; Plans — HARSHVIK GROUP</title>
-  <link rel="icon" type="image/svg+xml" href="/assets/images/favicon.svg?v=20261215d" />
-  <link rel="stylesheet" href="/assets/css/theme.css?v=20261215d" />
+  <title>Platform Access — HARSHVIK GROUP</title>
+  <link rel="icon" type="image/svg+xml" href="/assets/images/favicon.svg?v=20261215e" />
+  <link rel="stylesheet" href="/assets/css/theme.css?v=20261215e" />
 </head>
-<body>
+<body class="hv-public">
   <div id="hv-public-header"></div>
-  <main class="hv-container" style="padding-top:48px;">
+  <main class="hv-container hv-fade-in" style="padding-top:48px; max-width:860px;">
     <div style="text-align:center; max-width:680px; margin:0 auto 36px;">
-      <div class="hv-badge hv-badge-bullish" style="margin-bottom:12px;">Membership Plans &amp; Platform Access</div>
-      <h1 style="font-size:38px; margin:0 0 12px; letter-spacing:-0.02em;">Transparent Plans for Disciplined Traders</h1>
-      <p style="color:var(--text-secondary);">Choose a monthly institutional plan or unlock individual modules securely via Razorpay.</p>
+      <div class="hv-badge hv-badge-bullish" style="margin-bottom:12px;">Open Platform Policy</div>
+      <h1 style="font-size:38px; margin:0 0 12px; letter-spacing:-0.02em;">All Core Modules Open &amp; Accessible</h1>
+      <p style="color:var(--text-secondary);">HARSHVIK GROUP provides free access to Chart Intelligence, Trading Signals, Calculators, Trading Journal, Portfolio Tracker, Backtesting, and Trading Academy under transparent fair-use limits.</p>
     </div>
 
-    <div id="access-mode-banner" style="display:none; margin-bottom:24px;"></div>
-
-    <div id="plans-grid" class="hv-grid-4" style="margin-bottom:44px;">
-      <div class="hv-card"><div class="hv-micro-label">Loading live pricing...</div></div>
-    </div>
-
-    <div class="hv-card">
-      <div class="hv-flex-between" style="margin-bottom:16px;">
-        <div>
-          <h2 style="margin:0 0 4px; font-size:20px;">Individual Module Pricing</h2>
-          <div style="color:var(--text-muted); font-size:13px;">Managed live from the HARSHVIK GROUP Admin Control Center</div>
-        </div>
-        <a href="/login.html" class="btn btn-primary btn-sm">Open Workspace</a>
+    <div class="hv-card" style="margin-bottom:24px;">
+      <h2 style="margin:0 0 12px; font-size:20px;">Included Workspace Modules</h2>
+      <div class="hv-grid-2" style="gap:12px; color:var(--text-secondary); font-size:13.5px;">
+        <div>&#10003; AI Chart Analyzer &amp; History</div>
+        <div>&#10003; Multi-Timeframe Analysis</div>
+        <div>&#10003; AI Trading Assistant</div>
+        <div>&#10003; Verified Trading Signals</div>
+        <div>&#10003; 12+ Risk &amp; Technical Calculators</div>
+        <div>&#10003; Trading Journal &amp; Analytics</div>
+        <div>&#10003; Portfolio Tracker &amp; Backtester</div>
+        <div>&#10003; Trading Academy &amp; Progress</div>
       </div>
-      <div class="hv-table-wrap">
-        <table class="hv-table">
-          <thead><tr><th>Module</th><th>Access Mode</th><th>Standard Rate</th></tr></thead>
-          <tbody id="features-pricing-body"></tbody>
-        </table>
+      <div style="margin-top:20px; display:flex; gap:10px; flex-wrap:wrap;">
+        <a href="/register.html" class="btn btn-primary">Create Free Account</a>
+        <a href="/dashboard/" class="btn btn-secondary">Open Dashboard</a>
       </div>
     </div>
   </main>
   <div id="hv-public-footer"></div>
-  <script src="/assets/js/public-shell.js?v=20261215d"></script>
-  <script src="/assets/js/api.js?v=20261215"></script>
-  <script>
-    (async function () {
-      try {
-        const res = await HVApi.get('billing/catalog');
-        const allPlans = res.data.plans || [];
-        const paidPlans = allPlans.filter(p => Number(p.price_inr) > 0);
-        const plans = paidPlans.length ? paidPlans : allPlans;
-        const features = res.data.features || [];
-        const pol = res.data.access_policy || {};
-        const ab = document.getElementById('access-mode-banner');
-        if (ab && pol.global_mode === 'maintenance') {
-          ab.style.display = 'block';
-          ab.innerHTML = `<div class="hv-banner hv-banner-error"><span>${HVApi.escapeHtml(pol.maintenance_message || 'Scheduled maintenance active.')}</span></div>`;
-        }
-
-        document.getElementById('plans-grid').innerHTML = plans.map(p => `
-          <div class="hv-card" style="display:flex; flex-direction:column; justify-content:space-between; ${p.slug === 'pro' ? 'border-color:#ffffff;' : ''}">
-            <div>
-              <div class="hv-flex-between" style="margin-bottom:10px;">
-                <span class="hv-micro-label">${HVApi.escapeHtml(p.name)}</span>
-                ${p.slug === 'pro' ? '<span class="hv-badge hv-badge-white">Popular</span>' : ''}
-              </div>
-              <div class="hv-metric-value" style="margin-bottom:6px;">
-                ${p.price_inr === 0 ? 'Standard' : '₹' + p.price_inr}${p.price_inr === 0 ? '' : '<span style="font-size:13px; color:var(--text-muted); font-weight:500;">/month</span>'}
-              </div>
-              <p style="font-size:12px; color:var(--text-secondary); margin:0 0 14px;">${HVApi.escapeHtml(p.tagline || '')}</p>
-              <ul style="margin:0 0 20px; padding-left:16px; color:var(--text-secondary); font-size:12.5px; line-height:1.7;">
-                ${(p.features || []).map(f => `<li>${HVApi.escapeHtml(f)}</li>`).join('')}
-              </ul>
-            </div>
-            <a href="${p.price_inr === 0 ? '/login.html' : '/dashboard/#subscription'}" class="btn ${p.slug === 'pro' ? 'btn-primary' : 'btn-secondary'}" style="width:100%;">
-              ${p.price_inr === 0 ? 'Sign In' : 'Subscribe'}
-            </a>
-          </div>
-        `).join('');
-
-        document.getElementById('features-pricing-body').innerHTML = features.map(f => `
-          <tr>
-            <td><strong>${HVApi.escapeHtml(f.name)}</strong><div style="font-size:12px; color:var(--text-muted);">${HVApi.escapeHtml(f.description || '')}</div></td>
-            <td><span class="hv-badge">SUBSCRIPTION / ON-DEMAND</span></td>
-            <td class="tabular-nums">₹${f.promo_price_inr ?? f.single_use_price_inr}${f.promo_price_inr ? ` <s style="color:var(--text-muted); font-size:11px;">₹${f.single_use_price_inr}</s>` : ''}</td>
-          </tr>
-        `).join('');
-      } catch (e) {
-        document.getElementById('plans-grid').innerHTML = `<div class="hv-card">Unable to load live pricing (${HVApi.escapeHtml(e.message)}). Ensure MySQL is installed and seeded.</div>`;
-      }
-    })();
-  </script>
+  <script src="/assets/js/public-shell.js?v=20261215e"></script>
 </body>
 </html>

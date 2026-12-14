@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Trading Signals Centre — HARSHVIK GROUP</title>
+  <link rel="icon" type="image/svg+xml" href="/assets/images/favicon.svg?v=20261215e" />
+  <link rel="stylesheet" href="/assets/css/theme.css?v=20261215e" />
+</head>
+<body class="hv-public">
+  <div id="hv-public-header"></div>
+  <main class="hv-container hv-fade-in" style="padding-top:48px;">
+    <div class="hv-flex-between" style="margin-bottom:28px;">
+      <div>
+        <div class="hv-badge hv-badge-info" style="margin-bottom:10px;">Verified Institutional Signals</div>
+        <h1 style="font-size:36px; margin:0 0 8px; letter-spacing:-0.02em;">Trading Signals Centre</h1>
+        <p style="color:var(--text-secondary); margin:0; max-width:680px;">Reviewed trade setups organized with strict numerical integrity. Every approved signal preserves exact Entry, Stop Loss, and Take Profit levels without altering price figures.</p>
+      </div>
+      <a href="/dashboard/#signals" class="btn btn-primary">Open Full Signals Workspace</a>
+    </div>
+
+    <div id="pub-signals-wrap" class="hv-card" style="margin-bottom:28px;">
+      <div style="color:var(--text-muted); font-size:13px;">Loading approved signals...</div>
+    </div>
+
+    <div class="hv-grid-3">
+      <div class="hv-card hv-card-compact">
+        <div class="hv-micro-label" style="margin-bottom:6px;">Zero Numerical Alteration</div>
+        <p style="margin:0; font-size:13px; color:var(--text-secondary);">AI-assisted formatting improves readability and structure only; direction, entry, SL, and TP prices are never modified.</p>
+      </div>
+      <div class="hv-card hv-card-compact">
+        <div class="hv-micro-label" style="margin-bottom:6px;">Admin Moderation</div>
+        <p style="margin:0; font-size:13px; color:var(--text-secondary);">Duplicate detection, approval controls, and live status tracking (Active, Target Hit, Stopped Out, Cancelled).</p>
+      </div>
+      <div class="hv-card hv-card-compact">
+        <div class="hv-micro-label" style="margin-bottom:6px;">Risk Disclaimer</div>
+        <p style="margin:0; font-size:13px; color:var(--text-secondary);">Signals are shared purely for educational structural analysis and do not constitute personalized financial advice.</p>
+      </div>
+    </div>
+  </main>
+  <div id="hv-public-footer"></div>
+  <script src="/assets/js/public-shell.js?v=20261215e"></script>
+  <script>
+    fetch('/api/public/signals?limit=20')
+      .then(r => r.ok ? r.json() : null)
+      .then(res => {
+        const box = document.getElementById('pub-signals-wrap');
+        if (!box) return;
+        const rows = (res && res.success && Array.isArray(res.data)) ? res.data : [];
+        if (!rows.length) {
+          box.innerHTML = '<div style="text-align:center; padding:24px 12px;"><strong style="display:block; margin-bottom:6px;">No Published Signals Yet</strong><span style="color:var(--text-muted); font-size:13px;">Approved signals published by platform administrators will appear here automatically.</span></div>';
+          return;
+        }
+        const esc = (s) => String(s ?? '').replace(/[&<>"']/g, m => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[m]));
+        box.innerHTML = `
+          <div class="hv-table-wrap">
+            <table class="hv-table">
+              <thead><tr><th>Instrument</th><th>Market</th><th>Timeframe</th><th>Direction</th><th>Entry</th><th>Stop Loss</th><th>Take Profit</th><th>Status</th></tr></thead>
+              <tbody>
+                ${rows.map(s => `
+                  <tr>
+                    <td><strong>${esc(s.instrument)}</strong></td>
+                    <td>${esc(s.market_code)}</td>
+                    <td>${esc(s.timeframe)}</td>
+                    <td><span class="hv-badge ${String(s.direction).toUpperCase() === 'BUY' || String(s.direction).toUpperCase() === 'LONG' ? 'hv-badge-bullish' : 'hv-badge-bearish'}">${esc(s.direction)}</span></td>
+                    <td class="tabular-nums">${esc(s.entry_price || '—')}</td>
+                    <td class="tabular-nums">${esc(s.stop_loss || '—')}</td>
+                    <td class="tabular-nums">${esc(s.take_profit_1 || '—')}</td>
+                    <td><span class="hv-badge">${esc(s.trade_status || 'Active')}</span></td>
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>
+          </div>`;
+      })
+      .catch(() => {
+        const box = document.getElementById('pub-signals-wrap');
+        if (box) box.innerHTML = '<div style="color:var(--text-muted); font-size:13px;">No approved signals are currently listed. Sign in to check the workspace Signals Centre.</div>';
+      });
+  </script>
+</body>
+</html>

@@ -15,8 +15,26 @@ function handle_trading_routes(string $method, string $route): bool
             unset($m['instruments_json']);
         }
         $timeframes = Database::fetchAll('SELECT tf_code, tf_label, tf_minutes FROM timeframe_configs WHERE is_enabled = 1 ORDER BY sort_order ASC');
+        $hasMn = false;
+        foreach ($timeframes as $tf) {
+            if (strtoupper((string)$tf['tf_code']) === 'MN') {
+                $hasMn = true;
+                break;
+            }
+        }
+        if (!$hasMn) {
+            $timeframes[] = ['tf_code' => 'MN', 'tf_label' => 'Monthly', 'tf_minutes' => 43200];
+        }
+        require_once dirname(__DIR__) . '/config/config.php';
+        $maxUploadBytes = (int)(hv_config()['app']['max_upload_bytes'] ?? 8388608);
         $concepts = Database::fetchAll('SELECT concept_key, category, name, short_code, is_enabled, annotation_color FROM trading_concepts ORDER BY sort_order ASC');
-        Response::success(['markets' => $markets, 'timeframes' => $timeframes, 'concepts' => $concepts]);
+        Response::success([
+            'markets' => $markets,
+            'timeframes' => $timeframes,
+            'concepts' => $concepts,
+            'max_upload_bytes' => $maxUploadBytes,
+            'max_upload_mb' => (int)round($maxUploadBytes / 1048576),
+        ]);
     }
 
     // --- Public Contact Inquiry ---
@@ -90,6 +108,22 @@ function handle_trading_routes(string $method, string $route): bool
         $activity = array_slice($activity, 0, 6);
 
         $unreadNotifs = (int)(Database::fetchOne('SELECT COUNT(*) AS c FROM notifications WHERE user_id = ? AND is_read = 0', [$uid])['c'] ?? 0);
+        $academyCompleted = 0;
+        $publishedSignalsCount = 0;
+        try {
+            $academyCompleted = (int)(Database::fetchOne('SELECT COUNT(*) AS c FROM academy_progress WHERE user_id = ? AND is_completed = 1', [$uid])['c'] ?? 0);
+        } catch (Throwable $e) {
+            $academyCompleted = 0;
+        }
+        try {
+            $publishedSignalsCount = (int)(Database::fetchOne("SELECT COUNT(*) AS c FROM trading_signals WHERE status = 'approved'", [])['c'] ?? 0);
+        } catch (Throwable $e) {
+            $publishedSignalsCount = 0;
+        }
+
+        require_once dirname(__DIR__) . '/config/config.php';
+        $mktCfg = hv_config()['market_data'] ?? [];
+        $liveMarketConfigured = (($mktCfg['twelve_data_key'] ?? '') !== '');
 
         Response::success([
             'total_analyses' => $totalAnalyses,
@@ -98,6 +132,14 @@ function handle_trading_routes(string $method, string $route): bool
             'watchlist' => $watchlist,
             'journal_stats' => $journalStats,
             'unread_notifications' => $unreadNotifs,
+            'academy_progress' => ['completed_lessons' => $academyCompleted, 'total_lessons' => 16],
+            'published_signals_count' => $publishedSignalsCount,
+            'system_status' => [
+                'database' => 'Connected',
+                'ai_analysis' => GeminiService::isConfigured() ? 'Operational' : 'Configuration Required',
+                'market_feed' => $liveMarketConfigured ? 'Live Feed Connected' : 'Demo Mode',
+                'platform_access' => 'Open Access',
+            ],
             'entitlements' => EntitlementService::getAllFeatureStatuses($user),
         ]);
     }
