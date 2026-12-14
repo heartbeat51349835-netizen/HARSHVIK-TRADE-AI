@@ -46,7 +46,7 @@ const HVAnnotator = {
         </svg>
       </div>
       <div class="hv-micro-label" style="margin-top:8px;">
-        Note: Overlays reflect approximate image frame coordinates from Gemini Vision, not exact broker ticks. Dashed = possible; solid = confirmed.
+        Note: Overlays reflect approximate image frame coordinates from the Analysis Engine, not exact broker ticks. Dashed = possible; solid = confirmed.
       </div>`;
 
     const stage = containerEl.querySelector('.hv-annotation-stage');

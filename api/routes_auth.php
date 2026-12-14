@@ -459,7 +459,7 @@ function handle_auth_routes(string $method, string $route): bool
         $config = hv_config();
         Response::success([
             'google_configured' => GoogleOAuthService::isConfigured(),
-            'gemini_configured' => GeminiService::isConfigured(),
+            'ai_configured' => GeminiService::isConfigured(),
             'sms_configured' => SmsOtpService::isConfigured($config['sms']),
             'sms_provider' => $config['sms']['provider'],
             'razorpay_configured' => RazorpayService::isConfigured(),

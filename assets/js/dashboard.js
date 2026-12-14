@@ -34,7 +34,7 @@ const HVDash = {
       document.getElementById('dd-user-role').textContent = this.state.isAdmin
         ? 'Administrator'
         : (this.state.subscription ? this.state.subscription.name : 'Member');
-      document.getElementById('user-initials').textContent = (this.state.user.full_name || 'TR').slice(0, 2).toUpperCase();
+      this.renderUserAvatar(this.state.user.full_name, this.state.user.email);
       if (this.state.isAdmin) {
         document.getElementById('admin-link-item').style.display = 'flex';
       }
@@ -64,6 +64,45 @@ const HVDash = {
     } catch (err) {
       document.getElementById('dash-main').innerHTML = `<div class="hv-card hv-banner-error">Session error: ${HVApi.escapeHtml(err.message)}. <a href="/login.html" class="btn btn-primary btn-sm">Sign In</a></div>`;
     }
+  },
+
+  getUserInitials(name, email = '') {
+    const words = String(name || '')
+      .trim()
+      .split(/\s+/)
+      .map(w => w.replace(/[^A-Za-z]/g, ''))
+      .filter(Boolean);
+    if (words.length >= 2) {
+      return (words[0][0] + words[words.length - 1][0]).toUpperCase();
+    }
+    if (words.length === 1) {
+      return words[0][0].toUpperCase();
+    }
+    const emailLetters = String(email || '').replace(/[^A-Za-z]/g, '');
+    if (emailLetters.length > 0) {
+      return emailLetters[0].toUpperCase();
+    }
+    return '';
+  },
+
+  renderUserAvatar(name, email = '') {
+    const el = document.getElementById('user-initials');
+    if (!el) return;
+    const initials = this.getUserInitials(name, email);
+    if (initials) {
+      el.textContent = initials;
+    } else {
+      el.innerHTML = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>';
+    }
+  },
+
+  toggleSidebar(force) {
+    const sidebar = document.getElementById('dash-sidebar');
+    const backdrop = document.getElementById('dash-sidebar-backdrop');
+    if (!sidebar) return;
+    const next = typeof force === 'boolean' ? force : !sidebar.classList.contains('open');
+    sidebar.classList.toggle('open', next);
+    if (backdrop) backdrop.classList.toggle('open', next);
   },
 
   async logout() {
@@ -111,8 +150,7 @@ const HVDash = {
       document.querySelectorAll('.hv-sidebar-item').forEach(el => {
         el.classList.toggle('active', el.dataset.view === 'history');
       });
-      const sidebar = document.getElementById('dash-sidebar');
-      if (sidebar) sidebar.classList.remove('open');
+      this.toggleSidebar(false);
       await this.openHistoryDetail(uuid, false, 'history');
       return;
     }
@@ -124,8 +162,7 @@ const HVDash = {
     document.querySelectorAll('.hv-sidebar-item').forEach(el => {
       el.classList.toggle('active', el.dataset.view === view);
     });
-    const sidebar = document.getElementById('dash-sidebar');
-    if (sidebar) sidebar.classList.remove('open');
+    this.toggleSidebar(false);
 
     const map = {
       overview: () => this.renderOverview(),
@@ -252,7 +289,7 @@ const HVDash = {
           <div class="hv-card hv-card-compact">
             <div class="hv-micro-label">Chart Intelligence Access</div>
             <div class="hv-metric-value" style="margin:6px 0; font-size:18px; color:${chartEnt.allowed ? 'var(--bullish)' : 'var(--warning)'};">${HVApi.escapeHtml(chartEnt.allowed ? 'Active' : chartEnt.status)}</div>
-            <div style="font-size:12px; color:var(--text-muted);">${chartEnt.allowed ? 'Gemini Vision ready' : 'Access check required'}</div>
+            <div style="font-size:12px; color:var(--text-muted);">${chartEnt.allowed ? 'Analysis Engine ready' : 'Access check required'}</div>
           </div>
           <div class="hv-card hv-card-compact hv-clickable-row" onclick="HVDash.go('history')">
             <div class="hv-micro-label">Total Chart Analyses</div>
@@ -462,7 +499,7 @@ const HVDash = {
       if (previewUrl) URL.revokeObjectURL(previewUrl);
       previewUrl = URL.createObjectURL(file);
       document.getElementById('an-file-label').textContent = file.name;
-      document.getElementById('an-file-meta').textContent = `${(file.size / 1024).toFixed(1)} KB • Ready for Gemini Vision analysis`;
+      document.getElementById('an-file-meta').textContent = `${(file.size / 1024).toFixed(1)} KB • Ready for AI analysis`;
       previewImg.src = previewUrl;
       previewWrap.style.display = 'block';
     };
@@ -501,7 +538,7 @@ const HVDash = {
 
       btn.disabled = true;
       btn.textContent = 'Analyzing Chart Structure...';
-      resultPanel.innerHTML = `<div class="hv-card"><div class="hv-micro-label">Running Gemini Vision Analysis</div><p style="color:var(--text-secondary); margin:8px 0 0; font-size:13px;">Inspecting market structure, Order Blocks, FVGs, Liquidity, and chart-supported levels...</p></div>`;
+      resultPanel.innerHTML = `<div class="hv-card"><div class="hv-micro-label">AI Processing</div><p style="color:var(--text-secondary); margin:8px 0 0; font-size:13px;">Inspecting market structure, Order Blocks, FVGs, Liquidity, and chart-supported levels...</p></div>`;
       try {
         const fd = new FormData();
         fd.append('chart_image', file);
@@ -530,7 +567,7 @@ const HVDash = {
 
   async reanalyzeSavedReport(uuid, container, opts = {}) {
     if (!uuid || !container) return;
-    if (!window.confirm('Run a fresh Gemini Vision analysis on this chart screenshot? This creates a new saved report and keeps the original report unchanged.')) {
+    if (!window.confirm('Run a fresh AI analysis on this chart screenshot? This creates a new saved report and keeps the original report unchanged.')) {
       return;
     }
     try {
@@ -560,7 +597,6 @@ const HVDash = {
     const tfLabel = data.timeframe || rep.meta?.timeframe || '';
     const platformLabel = data.chart_platform || rep.meta?.chart_platform || '';
     const depthLabel = data.analysis_depth || rep.meta?.analysis_depth || '';
-    const modelLabel = data.model_used || rep.meta?.model_used || '';
     const dateLabel = data.created_at || '';
     const userQ = data.user_question || rep.user_question || '';
 
@@ -619,7 +655,7 @@ const HVDash = {
             <div>
               <h2 style="margin:0; font-size:20px;">${HVApi.escapeHtml(instLabel)} ${tfLabel ? `<span class="hv-badge">${HVApi.escapeHtml(tfLabel)}</span>` : ''}</h2>
               <div style="font-size:12px; color:var(--text-muted); margin-top:2px;">
-                ${[marketLabel, platformLabel, depthLabel ? `Depth: ${depthLabel}` : '', dateLabel, modelLabel].filter(Boolean).map(x => HVApi.escapeHtml(x)).join(' • ')}
+                ${[marketLabel, platformLabel, depthLabel ? `Depth: ${depthLabel}` : '', dateLabel].filter(Boolean).map(x => HVApi.escapeHtml(x)).join(' • ')}
               </div>
             </div>
           </div>
@@ -1453,7 +1489,7 @@ const HVDash = {
                 <button type="button" id="mtf-back-btn" class="btn btn-secondary btn-sm">← ${HVApi.escapeHtml(backLabel)}</button>
                 <div>
                   <h2 style="margin:0; font-size:20px;">${HVApi.escapeHtml(a.instrument)} (${HVApi.escapeHtml(a.timeframe)}) — Multi-Timeframe Report</h2>
-                  <div style="font-size:12px; color:var(--text-muted);">${HVApi.escapeHtml(a.market_code)} • ${HVApi.escapeHtml(a.created_at)} • ${HVApi.escapeHtml(a.model_used || '')}</div>
+                  <div style="font-size:12px; color:var(--text-muted);">${HVApi.escapeHtml(a.market_code)} • ${HVApi.escapeHtml(a.created_at)}</div>
                 </div>
               </div>
               <div style="display:flex; gap:6px; flex-wrap:wrap;">
@@ -1702,7 +1738,7 @@ const HVDash = {
         if (newName) {
           this.state.user.full_name = newName;
           document.getElementById('dd-user-name').textContent = newName;
-          document.getElementById('user-initials').textContent = newName.slice(0, 2).toUpperCase();
+          this.renderUserAvatar(newName, this.state.user.email);
         }
         HVApi.toast('Profile updated.', 'success');
       } catch (err) {

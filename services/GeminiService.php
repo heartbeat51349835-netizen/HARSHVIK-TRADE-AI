@@ -208,7 +208,7 @@ class GeminiService
         $compatible = $listed['compatible_models'];
         if (empty($compatible)) {
             self::abortWith(
-                'No Gemini model supporting image input and generateContent is enabled for this API key.',
+                'AI analysis engine is temporarily unavailable. Please try again shortly.',
                 502,
                 'GEMINI_MODEL_UNAVAILABLE'
             );
@@ -316,7 +316,7 @@ class GeminiService
         if ($parsed === null) {
             error_log('[HARSHVIK_GEMINI] Malformed JSON on model=' . $resp['model_used'] . ' finishReason=' . ($resp['finish_reason'] ?? '') . ' preview=' . mb_substr($resp['text'], 0, 220));
             self::abortWith(
-                'Gemini returned malformed structured output' . (!empty($resp['finish_reason']) ? ' (' . $resp['finish_reason'] . ')' : '') . '; please retry with a clear chart screenshot.',
+                'Analysis Engine returned malformed structured output; please retry with a clear chart screenshot.',
                 502,
                 'GEMINI_INVALID_JSON'
             );
@@ -647,7 +647,7 @@ class GeminiService
     {
         if (!self::isConfigured()) {
             Response::error(
-                'Google Gemini API key is not configured on the server.',
+                'AI analysis engine is not configured on the server.',
                 503,
                 'GEMINI_NOT_CONFIGURED'
             );
@@ -731,7 +731,7 @@ class GeminiService
         if ($result['curl_error'] !== '') {
             self::logUsage($userId, $featureKey, $activeModel, 0, 0, 0.0, $latencyMs, 'error', $isTestRecord);
             error_log('[HARSHVIK_GEMINI] cURL error on model=' . $activeModel . ': ' . self::redactKeyFromMessage($result['curl_error']));
-            self::abortWith('Unable to connect to Google Gemini service. Please try again shortly.', 502, 'GEMINI_CONNECTION_ERROR');
+            self::abortWith('Unable to connect to the Analysis Engine. Please try again shortly.', 502, 'GEMINI_CONNECTION_ERROR');
         }
 
         $httpCode = $result['http_code'];
@@ -764,9 +764,9 @@ class GeminiService
         if ($text === '') {
             self::logUsage($userId, $featureKey, $activeModel, 0, 0, 0.0, $latencyMs, 'error', $isTestRecord);
             if (in_array($finishReason, ['SAFETY', 'RECITATION', 'PROHIBITED_CONTENT', 'BLOCKLIST'], true)) {
-                self::abortWith('The uploaded chart could not be analyzed due to Gemini content safety filters.', 422, 'GEMINI_BLOCKED');
+                self::abortWith('The uploaded chart could not be analyzed due to automated content safety filters.', 422, 'GEMINI_BLOCKED');
             }
-            self::abortWith('Google Gemini returned an empty response. Please retry with a clear chart screenshot.', 502, 'GEMINI_EMPTY_RESPONSE');
+            self::abortWith('Analysis Engine returned an empty response. Please retry with a clear chart screenshot.', 502, 'GEMINI_EMPTY_RESPONSE');
         }
 
         $usage = $decoded['usageMetadata'] ?? [];
@@ -855,20 +855,20 @@ class GeminiService
             || str_contains($lowerMsg, 'api_key_invalid')
             || str_contains($lowerMsg, 'api key expired')
         ) {
-            self::abortWith('Google Gemini API key is invalid or expired. Verify GEMINI_API_KEY in server configuration.', 502, 'GEMINI_INVALID_KEY');
+            self::abortWith('AI analysis service credentials could not be verified. Please contact support.', 502, 'GEMINI_INVALID_KEY');
         }
 
         if ($httpCode === 403 || $statusStr === 'PERMISSION_DENIED') {
-            self::abortWith('Google Gemini API permission denied for this API key or project.', 502, 'GEMINI_PERMISSION_DENIED');
+            self::abortWith('AI analysis service authorization failed. Please contact support.', 502, 'GEMINI_PERMISSION_DENIED');
         }
 
         if ($httpCode === 429 || $statusStr === 'RESOURCE_EXHAUSTED' || str_contains($lowerMsg, 'quota') || str_contains($lowerMsg, 'rate limit')) {
-            self::abortWith('Google Gemini API quota or rate limit exceeded. Please try again shortly.', 429, 'GEMINI_QUOTA_EXCEEDED');
+            self::abortWith('AI analysis service quota or rate limit exceeded. Please try again shortly.', 429, 'GEMINI_QUOTA_EXCEEDED');
         }
 
         if ($httpCode === 503 || $statusStr === 'UNAVAILABLE') {
             self::abortWith(
-                'Google Gemini service is temporarily experiencing high demand. Please retry in a few seconds.',
+                'AI analysis engine is temporarily experiencing high demand. Please retry in a few seconds.',
                 503,
                 'GEMINI_TEMPORARILY_UNAVAILABLE'
             );
@@ -876,7 +876,7 @@ class GeminiService
 
         if ($httpCode === 404 || $statusStr === 'NOT_FOUND') {
             self::abortWith(
-                sprintf('Gemini model (%s) is currently unavailable for this API key.', $model),
+                'Selected analysis engine mode is temporarily unavailable.',
                 502,
                 'GEMINI_MODEL_UNAVAILABLE'
             );
@@ -887,7 +887,7 @@ class GeminiService
         }
 
         self::abortWith(
-            'Google Gemini analysis failed' . ($statusStr !== '' ? " ({$statusStr})" : '') . ($rawMsg !== '' ? ': ' . $rawMsg : '. Please retry shortly.'),
+            'AI processing failed. Please retry shortly.',
             502,
             'GEMINI_API_ERROR'
         );

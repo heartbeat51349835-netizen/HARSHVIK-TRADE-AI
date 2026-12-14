@@ -15,8 +15,9 @@
 
   const brandSvg = `
     <svg width="16" height="16" viewBox="0 0 64 64" fill="none" aria-hidden="true">
-      <path d="M16 46V18M16 32H30M30 18V46" stroke="#F4F4F6" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
-      <path d="M38 40L45 20L52 40" stroke="#22C55E" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M10 47V17M10 32H28M28 17V47" stroke="currentColor" stroke-width="5.2" stroke-linecap="square" stroke-linejoin="miter"/>
+      <path d="M54 24V17H36V47H54V32" stroke="currentColor" stroke-width="5.2" stroke-linecap="square" stroke-linejoin="miter"/>
+      <path d="M44 32H54" stroke="#22C55E" stroke-width="5.2" stroke-linecap="square"/>
     </svg>`;
 
   const headerTarget = document.getElementById('hv-public-header');

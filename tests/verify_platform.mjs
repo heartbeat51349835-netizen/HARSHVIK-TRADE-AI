@@ -67,7 +67,7 @@ const requiredFiles = [
   'services/SmsOtpService.php', 'services/GoogleOAuthService.php', 'services/RazorpayService.php', 'services/GeminiService.php', 'services/OpenAIService.php', 'services/MarketDataService.php',
   'api/index.php', 'api/routes_auth.php', 'api/routes_billing.php', 'api/routes_ai.php', 'api/routes_trading.php', 'api/routes_admin.php',
   'assets/css/theme.css', 'assets/js/api.js', 'assets/js/calculators.js', 'assets/js/annotator.js', 'assets/js/public-shell.js', 'assets/js/dashboard.js', 'assets/js/admin.js',
-  'assets/images/hero-terminal.jpg', 'assets/images/ai-vision-scan.jpg', 'assets/images/smc-architecture.jpg', 'assets/images/favicon.svg',
+  'assets/images/hero-terminal.jpg', 'assets/images/ai-vision-scan.jpg', 'assets/images/smc-architecture.jpg', 'assets/images/favicon.svg', 'assets/images/logo-hg.svg',
   'index.html', 'about.html', 'ai-analysis.html', 'features.html', 'tools.html', 'pricing.html', 'how-it-works.html',
   'contact.html', 'faq.html', 'login.html', 'register.html', 'admin-login.html', 'terms.html', 'privacy.html', 'risk-disclaimer.html',
   'dashboard/index.html', 'admin/index.html',
@@ -322,7 +322,7 @@ check('routes_ai.php & routes_auth.php integrate GeminiService while preserving 
   assert.ok(rAi.includes('GeminiService::analyzeSingleChart'));
   assert.ok(rAi.includes('GeminiService::analyzeMultiTimeframe'));
   assert.ok(rAi.includes('GeminiService::chatAssistant'));
-  assert.ok(rAuth.includes('gemini_configured'));
+  assert.ok(rAuth.includes('GeminiService::isConfigured()'));
 });
 
 console.log('\n9. Verifying Dashboard & Chart Intelligence UI/UX Upgrade...');
@@ -346,6 +346,41 @@ check('Dashboard JS implements full-width Chart Intelligence below input, clicka
   assert.ok(dash.includes('openImageModal') && dash.includes('reanalyzeSavedReport') && dash.includes('hv-clickable-row'));
   assert.ok(ann.includes('data-img-loading') && ann.includes('onOpenOriginal'));
   assert.ok(css.includes('.hv-modal-backdrop') && css.includes('.hv-report-section'));
+});
+
+console.log('\n10. Verifying Branding, Clean Header, Avatar Initials & Sidebar Hierarchy...');
+check('Zero AI provider or model branding remains in public HTML and customer JS', () => {
+  const customerFiles = [
+    ...htmlFiles.filter(f => f !== 'admin/index.html'),
+    'assets/js/dashboard.js', 'assets/js/annotator.js', 'assets/js/public-shell.js', 'assets/js/api.js',
+  ];
+  for (const rel of customerFiles) {
+    const txt = fs.readFileSync(path.join(root, rel), 'utf8');
+    assert.ok(!/\b(gemini|openai|gpt-4|gpt-3)\b/i.test(txt), `Unexpected AI provider/model reference in ${rel}`);
+  }
+});
+check('Top header removes Alerts, Journal, Bookmarks shortcuts without leaving empty nav placeholder', () => {
+  const dashHtml = fs.readFileSync(path.join(root, 'dashboard/index.html'), 'utf8');
+  assert.ok(!dashHtml.includes('hv-nav-links'));
+  assert.ok(!dashHtml.includes('>Alerts<') && !dashHtml.includes('>Journal<') && !dashHtml.includes('>Bookmarks<'));
+});
+check('New geometric HG monogram logo and favicon are deployed consistently', () => {
+  const hgPath = 'M54 24V17H36V47H54V32';
+  for (const rel of ['assets/images/logo-hg.svg', 'assets/js/public-shell.js', 'dashboard/index.html', 'admin/index.html', 'login.html', 'register.html', 'admin-login.html']) {
+    const txt = fs.readFileSync(path.join(root, rel), 'utf8');
+    assert.ok(txt.includes(hgPath), `Missing updated HG monogram in ${rel}`);
+  }
+  const fav = fs.readFileSync(path.join(root, 'assets/images/favicon.svg'), 'utf8');
+  assert.ok(fav.includes('M51 24.5V19H36V45H51V32'));
+});
+check('Sidebar hierarchy distinguishes Workspace, Markets & Tools, Account and uses circular user initials avatar', () => {
+  const dashHtml = fs.readFileSync(path.join(root, 'dashboard/index.html'), 'utf8');
+  const dashJs = fs.readFileSync(path.join(root, 'assets/js/dashboard.js'), 'utf8');
+  const css = fs.readFileSync(path.join(root, 'assets/css/theme.css'), 'utf8');
+  assert.ok(dashHtml.includes('<span>Workspace</span>') && dashHtml.includes('<span>Markets &amp; Tools</span>'));
+  assert.ok(dashHtml.includes('hv-avatar-btn') && !dashHtml.includes('>TR<'));
+  assert.ok(dashJs.includes('getUserInitials') && dashJs.includes('renderUserAvatar'));
+  assert.ok(css.includes('.hv-avatar-btn') && css.includes('border-left-color: #22c55e'));
 });
 
 console.log(`\nALL ${passed} VERIFICATION CHECKS PASSED.`);

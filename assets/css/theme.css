@@ -372,17 +372,17 @@ img {
 /* --- Dashboard App Shell (Sidebar + Main) --- */
 .hv-shell {
   display: grid;
-  grid-template-columns: 248px minmax(0, 1fr);
+  grid-template-columns: 256px minmax(0, 1fr);
   min-height: calc(100vh - 60px);
 }
 
 .hv-sidebar {
   background: var(--bg-canvas);
   border-right: 1px solid var(--border-subtle);
-  padding: 16px 12px;
+  padding: 14px 12px 24px;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 2px;
   position: sticky;
   top: 60px;
   height: calc(100vh - 60px);
@@ -390,12 +390,32 @@ img {
 }
 
 .hv-sidebar-group {
-  margin: 12px 10px 4px;
-  font-size: 10px;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 14px 6px 6px;
+  padding: 12px 6px 2px;
+  border-top: 1px solid var(--border-subtle);
+  font-size: 10.5px;
   font-weight: 700;
   text-transform: uppercase;
-  letter-spacing: 0.08em;
-  color: var(--text-muted);
+  letter-spacing: 0.09em;
+  color: #7d8594;
+  user-select: none;
+  pointer-events: none;
+}
+
+.hv-sidebar-group:first-of-type {
+  margin-top: 2px;
+  padding-top: 4px;
+  border-top: none;
+}
+
+.hv-sidebar-group svg {
+  width: 12px;
+  height: 12px;
+  opacity: 0.78;
+  flex-shrink: 0;
 }
 
 .hv-sidebar-item {
@@ -403,27 +423,95 @@ img {
   align-items: center;
   gap: 10px;
   padding: 9px 12px;
-  border-radius: var(--radius-sm);
+  border-radius: 7px;
   color: var(--text-secondary);
   font-size: 13px;
   font-weight: 500;
   cursor: pointer;
   border: 1px solid transparent;
+  border-left: 3px solid transparent;
   background: transparent;
   width: 100%;
   text-align: left;
-  transition: all 0.15s;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.hv-sidebar-item svg {
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
+  opacity: 0.72;
+  transition: color 0.15s ease, opacity 0.15s ease;
 }
 
 .hv-sidebar-item:hover {
-  background: var(--bg-surface);
+  background: rgba(255, 255, 255, 0.05);
   color: var(--text-primary);
 }
 
+.hv-sidebar-item:hover svg {
+  color: #34d399;
+  opacity: 1;
+}
+
 .hv-sidebar-item.active {
-  background: var(--bg-elevated);
+  background: rgba(34, 197, 94, 0.11);
+  color: #ffffff;
+  font-weight: 600;
+  border-left-color: #22c55e;
+}
+
+.hv-sidebar-item.active svg {
+  color: #22c55e;
+  opacity: 1;
+}
+
+.hv-sidebar-brand {
+  display: none;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 8px 14px;
+  margin-bottom: 6px;
+  border-bottom: 1px solid var(--border-subtle);
+  font-weight: 700;
+  font-size: 13.5px;
   color: var(--text-primary);
-  border-color: var(--border-subtle);
+}
+
+.hv-sidebar-backdrop {
+  display: none;
+}
+
+/* --- User Avatar Initials Circle --- */
+.hv-avatar-btn {
+  width: 34px;
+  height: 34px;
+  border-radius: 9999px;
+  padding: 0;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-strong);
+  color: var(--text-primary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  font-family: var(--font-sans);
+  font-size: 12.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  transition: border-color 0.15s ease, background 0.15s ease;
+  flex-shrink: 0;
+}
+
+.hv-avatar-btn:hover,
+.hv-avatar-btn:focus-visible {
+  background: var(--bg-hover);
+  border-color: #22c55e;
+  outline: none;
 }
 
 .hv-main {
@@ -729,14 +817,22 @@ img {
   .hv-shell { grid-template-columns: 1fr; }
   .hv-sidebar {
     position: fixed;
-    left: -270px;
+    left: -276px;
     top: 60px;
-    width: 260px;
-    z-index: 90;
+    width: 262px;
+    z-index: 95;
     transition: left 0.22s ease;
     box-shadow: var(--shadow-dropdown);
   }
   .hv-sidebar.open { left: 0; }
+  .hv-sidebar-brand { display: flex; }
+  .hv-sidebar-backdrop.open {
+    display: block;
+    position: fixed;
+    inset: 60px 0 0 0;
+    background: rgba(0, 0, 0, 0.58);
+    z-index: 90;
+  }
   .hv-mobile-toggle { display: inline-flex; }
   .hv-nav-links { display: none; }
   .hv-nav-links.mobile-open {
