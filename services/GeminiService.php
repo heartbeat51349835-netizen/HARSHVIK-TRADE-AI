@@ -282,7 +282,7 @@ class GeminiService
         );
 
         $model = self::resolveModel((string)($inst['openai_model'] ?? ''));
-        $maxTokens = max(1400, (int)($inst['max_tokens'] ?? 1800));
+        $maxTokens = max(8192, (int)($inst['max_tokens'] ?? 1800));
         $payload = self::buildPayload(
             $systemPrompt,
             [[
@@ -305,7 +305,12 @@ class GeminiService
         $resp = self::executeModelCall($model, $payload, $userId, 'ai_chart_analysis', $isTestRecord);
         $parsed = self::decodeJsonContent($resp['text']);
         if ($parsed === null) {
-            self::abortWith('Gemini returned malformed structured output; please retry with a clear chart screenshot.', 502, 'GEMINI_INVALID_JSON');
+            error_log('[HARSHVIK_GEMINI] Malformed JSON on model=' . $resp['model_used'] . ' finishReason=' . ($resp['finish_reason'] ?? '') . ' preview=' . mb_substr($resp['text'], 0, 220));
+            self::abortWith(
+                'Gemini returned malformed structured output' . (!empty($resp['finish_reason']) ? ' (' . $resp['finish_reason'] . ')' : '') . '; please retry with a clear chart screenshot.',
+                502,
+                'GEMINI_INVALID_JSON'
+            );
         }
 
         $validated = self::validateAndFilterChartOutput($parsed, $enabledConcepts, (string)$inst['response_length']);
@@ -379,7 +384,7 @@ class GeminiService
             $synthSys,
             [['role' => 'user', 'parts' => [['text' => $synthesisPrompt]]]],
             (float)($inst['temperature'] ?? 0.15),
-            1200,
+            2400,
             true
         );
 
@@ -732,14 +737,20 @@ class GeminiService
         $finishReason = (string)($candidate['finishReason'] ?? '');
         $parts = $candidate['content']['parts'] ?? [];
         $text = '';
+        $fallbackText = '';
         if (is_array($parts)) {
             foreach ($parts as $part) {
-                if (is_array($part) && isset($part['text']) && is_string($part['text'])) {
-                    $text .= $part['text'];
+                if (!is_array($part) || !isset($part['text']) || !is_string($part['text'])) {
+                    continue;
                 }
+                if (!empty($part['thought'])) {
+                    $fallbackText .= $part['text'];
+                    continue;
+                }
+                $text .= $part['text'];
             }
         }
-        $text = trim($text);
+        $text = trim($text !== '' ? $text : $fallbackText);
 
         if ($text === '') {
             self::logUsage($userId, $featureKey, $activeModel, 0, 0, 0.0, $latencyMs, 'error', $isTestRecord);
@@ -760,6 +771,7 @@ class GeminiService
         return [
             'text' => $text,
             'model_used' => $modelUsed,
+            'finish_reason' => $finishReason,
             'tokens_input' => $inTokens,
             'tokens_output' => $outTokens,
             'cost_usd' => $costUsd,
