@@ -89,6 +89,7 @@ class GeminiService
             $cached = is_string($rawCache) ? json_decode($rawCache, true) : null;
             if (
                 is_array($cached)
+                && (int)($cached['v'] ?? 0) === 2
                 && isset($cached['cached_at'], $cached['compatible_models'])
                 && is_array($cached['compatible_models'])
                 && !empty($cached['compatible_models'])
@@ -167,6 +168,7 @@ class GeminiService
                 @mkdir($cacheDir, 0755, true);
             }
             @file_put_contents($cacheFile, json_encode([
+                'v' => 2,
                 'cached_at' => time(),
                 'all_models' => $allIds,
                 'compatible_models' => $compatible,
@@ -565,6 +567,9 @@ class GeminiService
             'customtools',
             'deep-research',
             'bison',
+            'transcribe',
+            'nano-banana',
+            '-image',
         ] as $excluded) {
             if (str_contains($lower, $excluded)) {
                 return false;
@@ -681,18 +686,26 @@ class GeminiService
             $result = self::sendGeminiRequest($activeModel, $attemptPayload);
         }
 
-        // If model was unavailable (404/NOT_FOUND), refresh ListModels and try verified compatible models
-        if ($result['http_code'] === 404) {
-            $refreshed = self::listAvailableModels(true);
+        // If model was unavailable (404/NOT_FOUND) or temporarily overloaded (503/UNAVAILABLE), try other verified Flash models
+        if (in_array($result['http_code'], [404, 503], true)) {
+            $refreshed = self::listAvailableModels($result['http_code'] === 404);
             if ($refreshed['ok'] && !empty($refreshed['compatible_models'])) {
-                foreach (array_slice($refreshed['compatible_models'], 0, 4) as $candidate) {
+                foreach (array_slice($refreshed['compatible_models'], 0, 5) as $candidate) {
                     if ($candidate === $activeModel) {
                         continue;
                     }
                     $activeModel = $candidate;
                     $attemptPayload = self::withModelConfig($payload, $activeModel);
                     $result = self::sendGeminiRequest($activeModel, $attemptPayload);
-                    if ($result['http_code'] !== 404) {
+                    if (
+                        $result['http_code'] === 400
+                        && isset($attemptPayload['generationConfig']['thinkingConfig'])
+                        && str_contains(strtolower((string)($result['decoded']['error']['message'] ?? '')), 'thinking')
+                    ) {
+                        unset($attemptPayload['generationConfig']['thinkingConfig']);
+                        $result = self::sendGeminiRequest($activeModel, $attemptPayload);
+                    }
+                    if (!in_array($result['http_code'], [404, 503], true)) {
                         break;
                     }
                 }
@@ -830,6 +843,14 @@ class GeminiService
 
         if ($httpCode === 429 || $statusStr === 'RESOURCE_EXHAUSTED' || str_contains($lowerMsg, 'quota') || str_contains($lowerMsg, 'rate limit')) {
             self::abortWith('Google Gemini API quota or rate limit exceeded. Please try again shortly.', 429, 'GEMINI_QUOTA_EXCEEDED');
+        }
+
+        if ($httpCode === 503 || $statusStr === 'UNAVAILABLE') {
+            self::abortWith(
+                'Google Gemini service is temporarily experiencing high demand. Please retry in a few seconds.',
+                503,
+                'GEMINI_TEMPORARILY_UNAVAILABLE'
+            );
         }
 
         if ($httpCode === 404 || $statusStr === 'NOT_FOUND') {
