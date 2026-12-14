@@ -1,6 +1,6 @@
 <?php
 /**
- * HARSHVIK AI - AI Chart Analysis, MTF, Chart Annotations & Assistant API Routes
+ * HARSHVIK GROUP - Chart Intelligence, MTF, Chart Annotations & Assistant API Routes
  */
 
 declare(strict_types=1);
@@ -68,7 +68,7 @@ function handle_ai_routes(string $method, string $route): bool
                 $aiResult['prompt_version_id'],
                 $aiResult['model_used'],
                 $status,
-                $validated['market_bias'],
+                hv_clamp_bias_col((string)$validated['market_bias']),
                 $aiResult['tokens_input'],
                 $aiResult['tokens_output'],
                 $aiResult['cost_usd'],
@@ -169,7 +169,7 @@ function handle_ai_routes(string $method, string $route): bool
                 $chartItems[0]['image_id'],
                 $mtf['prompt_version_id'],
                 $mtf['model_used'],
-                $mtf['combined']['higher_timeframe_bias'],
+                hv_clamp_bias_col((string)$mtf['combined']['higher_timeframe_bias']),
                 $mtf['tokens_input'],
                 $mtf['tokens_output'],
                 $mtf['cost_usd'],
@@ -220,6 +220,82 @@ function handle_ai_routes(string $method, string $route): bool
             unset($row['structured_json'], $row['annotations_json'], $row['mtf_breakdown_json']);
         }
         Response::success($rows);
+    }
+
+    if (preg_match('#^ai/analyses/([a-f0-9\-]{36})$#i', $route, $m) && $method === 'GET') {
+        $user = Auth::requireUser();
+        $row = Database::fetchOne(
+            'SELECT a.id, a.uuid, a.analysis_type, a.market_code, a.instrument, a.timeframe, a.status,
+                    a.market_bias, a.billing_mode, a.is_bookmarked, a.primary_image_id, a.created_at,
+                    r.structured_json, r.annotations_json, r.mtf_breakdown_json
+             FROM ai_analyses a
+             LEFT JOIN analysis_reports r ON r.analysis_id = a.id
+             WHERE a.uuid = ? AND a.user_id = ?
+             LIMIT 1',
+            [$m[1], (int)$user['id']]
+        );
+        if ($row === null) {
+            Response::error('Analysis report not found.', 404, 'ANALYSIS_NOT_FOUND');
+        }
+        $row['report'] = json_decode((string)$row['structured_json'], true);
+        $row['annotations'] = json_decode((string)$row['annotations_json'], true);
+        $row['mtf_breakdown'] = json_decode((string)$row['mtf_breakdown_json'], true);
+        $row['image_url'] = $row['primary_image_id'] ? '/api/ai/image/' . $row['primary_image_id'] : null;
+        unset($row['structured_json'], $row['annotations_json'], $row['mtf_breakdown_json']);
+
+        $thread = Database::fetchOne(
+            'SELECT id, uuid FROM assistant_threads WHERE linked_analysis_id = ? AND user_id = ? ORDER BY updated_at DESC LIMIT 1',
+            [(int)$row['id'], (int)$user['id']]
+        );
+        $row['assistant_thread_uuid'] = $thread ? $thread['uuid'] : '';
+        $row['follow_up_messages'] = $thread
+            ? Database::fetchAll('SELECT role, content, created_at FROM assistant_messages WHERE thread_id = ? ORDER BY id ASC', [(int)$thread['id']])
+            : [];
+
+        Response::success($row);
+    }
+
+    if (preg_match('#^ai/analyses/([a-f0-9\-]{36})$#i', $route, $m) && $method === 'DELETE') {
+        $user = Auth::requireUser();
+        Auth::verifyCsrf($user);
+        $userId = (int)$user['id'];
+
+        $row = Database::fetchOne(
+            'SELECT id, primary_image_id FROM ai_analyses WHERE uuid = ? AND user_id = ? LIMIT 1',
+            [$m[1], $userId]
+        );
+        if ($row === null) {
+            Response::error('Analysis report not found.', 404, 'ANALYSIS_NOT_FOUND');
+        }
+
+        $analysisId = (int)$row['id'];
+        $primaryImgId = $row['primary_image_id'] ? (int)$row['primary_image_id'] : null;
+
+        Database::execute(
+            'UPDATE assistant_threads SET linked_analysis_id = NULL WHERE linked_analysis_id = ? AND user_id = ?',
+            [$analysisId, $userId]
+        );
+        Database::execute('DELETE FROM ai_analyses WHERE id = ? AND user_id = ?', [$analysisId, $userId]);
+
+        if ($primaryImgId !== null) {
+            $stillReferenced = Database::fetchOne(
+                'SELECT id FROM ai_analyses WHERE primary_image_id = ? LIMIT 1',
+                [$primaryImgId]
+            );
+            if ($stillReferenced === null) {
+                $img = Database::fetchOne('SELECT id, stored_path FROM uploaded_images WHERE id = ? AND user_id = ? LIMIT 1', [$primaryImgId, $userId]);
+                if ($img !== null) {
+                    Database::execute('DELETE FROM uploaded_images WHERE id = ?', [$primaryImgId]);
+                    $absPath = realpath(UPLOAD_PATH . DIRECTORY_SEPARATOR . $img['stored_path']);
+                    $baseUpload = realpath(UPLOAD_PATH);
+                    if ($absPath && $baseUpload && str_starts_with($absPath, $baseUpload) && is_file($absPath)) {
+                        @unlink($absPath);
+                    }
+                }
+            }
+        }
+
+        Response::success(null, 'Analysis report deleted.');
     }
 
     if (preg_match('#^ai/analyses/([a-f0-9\-]{36})/bookmark$#i', $route, $m) && $method === 'POST') {
@@ -376,6 +452,15 @@ function handle_ai_routes(string $method, string $route): bool
     }
 
     return false;
+}
+
+function hv_clamp_bias_col(string $bias): string
+{
+    $clean = trim($bias);
+    if ($clean === '' || str_starts_with(strtolower($clean), 'not identifiable')) {
+        return 'Not Identifiable';
+    }
+    return mb_substr($clean, 0, 32);
 }
 
 function save_uploaded_chart(array $file, array $meta, int $userId, string $platform): array

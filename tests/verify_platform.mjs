@@ -163,4 +163,26 @@ check('Temporary api/diag-db.php is token-gated and never exposes DB_PASS', () =
   assert.ok(!diag.includes("echo json_encode(\$config"));
 });
 
+console.log('\n5. Verifying Phase 2 Chart Intelligence Upgrades...');
+check('OpenAIService validates key_zones, possible_entry, stop_loss, take_profit without inventing levels', () => {
+  const aiSvc = fs.readFileSync(path.join(root, 'services/OpenAIService.php'), 'utf8');
+  assert.ok(aiSvc.includes('key_zones'));
+  assert.ok(aiSvc.includes('possible_entry'));
+  assert.ok(aiSvc.includes('stop_loss'));
+  assert.ok(aiSvc.includes('take_profit'));
+  assert.ok(aiSvc.includes('Not Identifiable from the uploaded chart.'));
+});
+check('api/routes_ai.php exposes GET & DELETE ai/analyses/{uuid} and clamps market_bias for VARCHAR(32)', () => {
+  const aiRoutes = fs.readFileSync(path.join(root, 'api/routes_ai.php'), 'utf8');
+  assert.ok(aiRoutes.includes("method === 'DELETE'"));
+  assert.ok(aiRoutes.includes('hv_clamp_bias_col'));
+  assert.ok(aiRoutes.includes('follow_up_messages'));
+});
+check('dashboard.js includes Chart Intelligence setup levels, inline follow-up Q&A, and report deletion', () => {
+  const dash = fs.readFileSync(path.join(root, 'assets/js/dashboard.js'), 'utf8');
+  assert.ok(dash.includes('rep-followup-form'));
+  assert.ok(dash.includes('deleteAnalysis'));
+  assert.ok(dash.includes('Chart-Supported Setup Levels'));
+});
+
 console.log(`\nALL ${passed} VERIFICATION CHECKS PASSED.`);

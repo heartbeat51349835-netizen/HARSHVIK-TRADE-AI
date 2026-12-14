@@ -1,6 +1,6 @@
 <?php
 /**
- * HARSHVIK AI - OpenAI Vision SMC/ICT Analysis & Assistant Engine
+ * HARSHVIK GROUP - OpenAI Vision SMC/ICT Analysis & Assistant Engine
  * Strictly enforces Administrator System Instructions, Enabled Concepts,
  * Output Length, and Anti-Hallucination rules.
  */
@@ -69,11 +69,21 @@ class OpenAIService
         $systemPrompt = self::buildChartSystemPrompt($inst, $enabledConcepts);
         $userPrompt = sprintf(
             "Analyze this uploaded chart screenshot.\nMarket: %s\nInstrument: %s\nTimeframe: %s\nAnalysis Depth: %s\n\n" .
-            "Strictly analyze ONLY what is visually verifiable in this screenshot. Never invent exact price levels if unreadable. " .
-            "Return strictly valid JSON with keys: image_quality ('clear'|'unclear'|'insufficient'), quality_note, market_bias ('BULLISH'|'BEARISH'|'NEUTRAL'|'Not Identifiable from the uploaded chart.'), " .
-            "market_structure_summary, candlestick_observations, points_of_interest (array), concepts (object keyed strictly by enabled concept_keys: [%s]), " .
-            "annotations (array of {concept_key, label, status ('confirmed'|'possible'), x_pct (0-100), y_pct (0-100), w_pct (0-100), h_pct (0-100), shape ('rect'|'line'|'pin'), color, explanation}), " .
-            "and risk_note.",
+            "Strictly analyze ONLY what is visually verifiable in this screenshot. Never invent prices, levels, indicators, or patterns. " .
+            "Analyze visible market trend, market structure (HH/HL/LH/LL, BOS, CHoCH), support/resistance, Order Blocks, FVG, Liquidity (BSL/SSL), and candlestick patterns (limited strictly to enabled concepts).\n" .
+            "Return strictly valid JSON with keys:\n" .
+            "- image_quality: 'clear'|'unclear'|'insufficient'\n" .
+            "- quality_note: string\n" .
+            "- market_trend: 'UPTREND'|'DOWNTREND'|'RANGING'|'Not Identifiable from the uploaded chart.'\n" .
+            "- market_bias: 'BULLISH'|'BEARISH'|'NEUTRAL'|'Not Identifiable from the uploaded chart.'\n" .
+            "- market_structure_summary: string\n" .
+            "- candlestick_observations: string\n" .
+            "- key_zones: array of {zone_type, price_or_region, rationale} ONLY if supported by the uploaded chart (empty array if none clear)\n" .
+            "- trade_plan: {possible_entry, stop_loss, take_profit, invalidation_note} — ONLY include specific price values when the price axis and setup structure are clearly visible on the chart; otherwise set each unsupported field to 'Not Identifiable from the uploaded chart.'\n" .
+            "- points_of_interest: array of concise strings\n" .
+            "- concepts: object keyed strictly by enabled concept_keys: [%s]\n" .
+            "- annotations: array of {concept_key, label, status ('confirmed'|'possible'), x_pct (0-100), y_pct (0-100), w_pct (0-100), h_pct (0-100), shape ('rect'|'line'|'pin'), color, explanation}\n" .
+            "- risk_note: string",
             $market,
             $instrument,
             $timeframe,
@@ -245,7 +255,7 @@ class OpenAIService
         $inst = $aiCfg['instruction'];
         $enabledNames = array_map(static fn($c) => $c['name'] . ' (' . $c['short_code'] . ')', $aiCfg['enabled_concepts']);
 
-        $sys = "You are HARSHVIK AI ASSISTANT, a disciplined institutional SMC & ICT trading intelligence mentor.\n" .
+        $sys = "You are HARSHVIK GROUP ASSISTANT, a disciplined institutional SMC & ICT trading intelligence mentor.\n" .
             "Administrator Methodology: {$inst['methodology_name']}\n" .
             "Administrator Rules: {$inst['system_instructions']}\n" .
             "Enabled Concepts ONLY: " . implode(', ', $enabledNames) . "\n" .
@@ -295,7 +305,7 @@ class OpenAIService
         }
 
         return implode("\n", [
-            "You are HARSHVIK AI Vision Engine.",
+            "You are HARSHVIK GROUP Chart Intelligence Vision Engine.",
             "Methodology: {$inst['methodology_name']}",
             "Core Instructions: {$inst['system_instructions']}",
             "BOS Rules: {$inst['bos_rules']}",
@@ -311,11 +321,12 @@ class OpenAIService
             implode("\n", $conceptList),
             "",
             "CRITICAL ACCURACY RULES:",
-            "1. NEVER fabricate prices or levels that are not clearly readable on the screenshot.",
+            "1. NEVER fabricate prices, levels, indicators, or patterns that are not clearly readable on the screenshot.",
             "2. Distinguish confirmed structures from possible structures.",
-            "3. If an enabled concept is not visible or confident, set its value to: \"Not Identifiable from the uploaded chart.\"",
-            "4. For annotations, use approximate percentage coordinates (x_pct, y_pct, w_pct, h_pct in 0..100) relative to the image frame — do NOT claim percentage coordinates are exact market prices.",
-            "5. Return ONLY valid JSON. Do not include disabled concepts.",
+            "3. Only provide key_zones, possible_entry, stop_loss, or take_profit when clearly supported by the uploaded chart and readable price scale; otherwise set each unsupported level to: \"Not Identifiable from the uploaded chart.\"",
+            "4. If an enabled concept is not visible or confident, set its value to: \"Not Identifiable from the uploaded chart.\"",
+            "5. For annotations, use approximate percentage coordinates (x_pct, y_pct, w_pct, h_pct in 0..100) relative to the image frame — do NOT claim percentage coordinates are exact market prices.",
+            "6. Return ONLY valid JSON. Do not include disabled concepts.",
         ]);
     }
 
@@ -378,16 +389,61 @@ class OpenAIService
             }
         }
 
+        $fallbackLevel = 'Not Identifiable from the uploaded chart.';
+        $rawPlan = is_array($raw['trade_plan'] ?? null) ? $raw['trade_plan'] : [];
+        $possibleEntry = $quality === 'insufficient'
+            ? $fallbackLevel
+            : Security::sanitizeText((string)($rawPlan['possible_entry'] ?? $raw['possible_entry'] ?? $fallbackLevel), 160);
+        $stopLoss = $quality === 'insufficient'
+            ? $fallbackLevel
+            : Security::sanitizeText((string)($rawPlan['stop_loss'] ?? $raw['stop_loss'] ?? $fallbackLevel), 160);
+        $takeProfit = $quality === 'insufficient'
+            ? $fallbackLevel
+            : Security::sanitizeText((string)($rawPlan['take_profit'] ?? $raw['take_profit'] ?? $fallbackLevel), 160);
+        $setupNotes = Security::sanitizeText((string)($rawPlan['invalidation_note'] ?? $raw['setup_notes'] ?? ''), 320);
+
+        $keyZones = [];
+        if ($quality !== 'insufficient' && is_array($raw['key_zones'] ?? null)) {
+            foreach (array_slice($raw['key_zones'], 0, 8) as $kz) {
+                if (is_string($kz)) {
+                    $txt = Security::sanitizeText($kz, 200);
+                    if ($txt !== '') {
+                        $keyZones[] = ['zone_type' => 'Key Zone', 'price_or_region' => $txt, 'rationale' => ''];
+                    }
+                    continue;
+                }
+                if (!is_array($kz)) {
+                    continue;
+                }
+                $zoneType = Security::sanitizeText((string)($kz['zone_type'] ?? 'Key Zone'), 64);
+                $region = Security::sanitizeText((string)($kz['price_or_region'] ?? $kz['level'] ?? ''), 120);
+                $rationale = Security::sanitizeText((string)($kz['rationale'] ?? ''), 200);
+                if ($region !== '' || $rationale !== '') {
+                    $keyZones[] = [
+                        'zone_type' => $zoneType !== '' ? $zoneType : 'Key Zone',
+                        'price_or_region' => $region !== '' ? $region : $fallbackLevel,
+                        'rationale' => $rationale,
+                    ];
+                }
+            }
+        }
+
         return [
             'image_quality' => $quality,
             'quality_note' => Security::sanitizeText((string)($raw['quality_note'] ?? ''), 300),
-            'market_bias' => Security::sanitizeText((string)($raw['market_bias'] ?? 'Not Identifiable from the uploaded chart.'), 64),
-            'market_structure_summary' => Security::sanitizeText((string)($raw['market_structure_summary'] ?? 'Not Identifiable from the uploaded chart.'), 800),
-            'candlestick_observations' => Security::sanitizeText((string)($raw['candlestick_observations'] ?? 'Not Identifiable from the uploaded chart.'), 600),
+            'market_trend' => Security::sanitizeText((string)($raw['market_trend'] ?? $fallbackLevel), 64) ?: $fallbackLevel,
+            'market_bias' => Security::sanitizeText((string)($raw['market_bias'] ?? $fallbackLevel), 64) ?: $fallbackLevel,
+            'market_structure_summary' => Security::sanitizeText((string)($raw['market_structure_summary'] ?? $fallbackLevel), 800) ?: $fallbackLevel,
+            'candlestick_observations' => Security::sanitizeText((string)($raw['candlestick_observations'] ?? $fallbackLevel), 600) ?: $fallbackLevel,
+            'key_zones' => $keyZones,
+            'possible_entry' => $possibleEntry !== '' ? $possibleEntry : $fallbackLevel,
+            'stop_loss' => $stopLoss !== '' ? $stopLoss : $fallbackLevel,
+            'take_profit' => $takeProfit !== '' ? $takeProfit : $fallbackLevel,
+            'setup_notes' => $setupNotes,
             'points_of_interest' => array_slice(array_map(static fn($p) => Security::sanitizeText((string)$p, 200), is_array($raw['points_of_interest'] ?? null) ? $raw['points_of_interest'] : []), 0, 8),
             'concepts' => $filteredConcepts,
             'annotations' => $filteredAnnotations,
-            'risk_note' => 'Structural observation only. Not financial advice or profit guarantee. Coordinate annotations mark approximate chart regions, not exact market prices.',
+            'risk_note' => 'Structural observation only. Not financial advice or profit guarantee. Key zones and setup levels are derived strictly from the uploaded chart image when legible; coordinate overlays mark approximate regions, not exact broker ticks.',
         ];
     }
 
