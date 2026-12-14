@@ -42,14 +42,18 @@ class Security
     public static function normalizePhoneE164(string $phone): ?string
     {
         $digits = preg_replace('/[^\d+]/', '', trim($phone));
-        if ($digits === null) {
+        if ($digits === null || $digits === '') {
             return null;
         }
-        if (!str_starts_with($digits, '+')) {
-            if (strlen($digits) === 10) {
+        if (str_starts_with($digits, '+910') && strlen($digits) === 14) {
+            $digits = '+91' . substr($digits, 4);
+        } elseif (!str_starts_with($digits, '+')) {
+            if (strlen($digits) === 11 && str_starts_with($digits, '0')) {
+                $digits = '+91' . substr($digits, 1);
+            } elseif (strlen($digits) === 10) {
                 $digits = '+91' . $digits; // Default India E.164 normalization
             } else {
-                $digits = '+' . $digits;
+                $digits = '+' . ltrim($digits, '0');
             }
         }
         return preg_match('/^\+[1-9]\d{7,14}$/', $digits) ? $digits : null;

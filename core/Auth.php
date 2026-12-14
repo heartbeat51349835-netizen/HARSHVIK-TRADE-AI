@@ -42,6 +42,59 @@ class Auth
         }
     }
 
+    public static function setSignedOAuthCookie(array $payload, int $ttlSeconds = 600): void
+    {
+        require_once dirname(__DIR__) . '/config/config.php';
+        $secret = self::oauthCookieSecret();
+        $json = json_encode($payload, JSON_UNESCAPED_SLASHES);
+        $b64 = rtrim(strtr(base64_encode((string)$json), '+/', '-_'), '=');
+        $sig = hash_hmac('sha256', $b64, $secret);
+        setcookie('hv_oauth_tx', $b64 . '.' . $sig, [
+            'expires' => time() + $ttlSeconds,
+            'path' => '/',
+            'secure' => self::isHttpsRequest(),
+            'httponly' => true,
+            'samesite' => 'Lax',
+        ]);
+    }
+
+    public static function readAndClearSignedOAuthCookie(): ?array
+    {
+        $raw = (string)($_COOKIE['hv_oauth_tx'] ?? '');
+        setcookie('hv_oauth_tx', '', [
+            'expires' => time() - 3600,
+            'path' => '/',
+            'secure' => self::isHttpsRequest(),
+            'httponly' => true,
+            'samesite' => 'Lax',
+        ]);
+        if ($raw === '' || !str_contains($raw, '.')) {
+            return null;
+        }
+        [$b64, $sig] = explode('.', $raw, 2);
+        $expectedSig = hash_hmac('sha256', $b64, self::oauthCookieSecret());
+        if (!hash_equals($expectedSig, $sig)) {
+            return null;
+        }
+        $pad = strlen($b64) % 4;
+        if ($pad !== 0) {
+            $b64 .= str_repeat('=', 4 - $pad);
+        }
+        $decoded = json_decode((string)base64_decode(strtr($b64, '-_', '+/'), true), true);
+        return is_array($decoded) ? $decoded : null;
+    }
+
+    private static function oauthCookieSecret(): string
+    {
+        require_once dirname(__DIR__) . '/config/config.php';
+        $cfg = hv_config();
+        $key = (string)($cfg['app']['key'] ?? '');
+        if ($key !== '') {
+            return hash('sha256', 'hv_oauth_tx|' . $key);
+        }
+        return hash('sha256', 'hv_oauth_tx|' . ($cfg['db']['name'] ?? '') . '|' . ($cfg['google']['client_secret'] ?? ''));
+    }
+
     public static function createSession(int $userId, string $provider): array
     {
         require_once dirname(__DIR__) . '/config/config.php';

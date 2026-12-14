@@ -5,15 +5,15 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Pricing &amp; Plans — HARSHVIK GROUP</title>
   <link rel="icon" type="image/svg+xml" href="/assets/images/favicon.svg" />
-  <link rel="stylesheet" href="/assets/css/theme.css" />
+  <link rel="stylesheet" href="/assets/css/theme.css?v=20261215" />
 </head>
 <body>
   <div id="hv-public-header"></div>
   <main class="hv-container" style="padding-top:48px;">
     <div style="text-align:center; max-width:680px; margin:0 auto 36px;">
-      <div class="hv-badge hv-badge-bullish" style="margin-bottom:12px;">First-Time Free Usage + Flexible Subscriptions</div>
-      <h1 style="font-size:38px; margin:0 0 12px; letter-spacing:-0.02em;">Transparent Pricing for Serious Traders</h1>
-      <p style="color:var(--text-secondary);">Start with one free successful use on every eligible feature. Subscribe monthly or unlock individual features via Razorpay.</p>
+      <div class="hv-badge hv-badge-bullish" style="margin-bottom:12px;">Membership Plans &amp; Platform Access</div>
+      <h1 style="font-size:38px; margin:0 0 12px; letter-spacing:-0.02em;">Transparent Plans for Disciplined Traders</h1>
+      <p style="color:var(--text-secondary);">Choose a monthly institutional plan or unlock individual modules securely via Razorpay.</p>
     </div>
 
     <div id="access-mode-banner" style="display:none; margin-bottom:24px;"></div>
@@ -25,36 +25,35 @@
     <div class="hv-card">
       <div class="hv-flex-between" style="margin-bottom:16px;">
         <div>
-          <h2 style="margin:0 0 4px; font-size:20px;">Pay-Per-Feature Pricing (After 1st Free Use)</h2>
-          <div style="color:var(--text-muted); font-size:13px;">Controlled live from the Admin Dashboard</div>
+          <h2 style="margin:0 0 4px; font-size:20px;">Individual Module Pricing</h2>
+          <div style="color:var(--text-muted); font-size:13px;">Managed live from the HARSHVIK GROUP Admin Control Center</div>
         </div>
-        <a href="/register.html" class="btn btn-primary btn-sm">Claim Free Trials</a>
+        <a href="/login.html" class="btn btn-primary btn-sm">Open Workspace</a>
       </div>
       <div class="hv-table-wrap">
         <table class="hv-table">
-          <thead><tr><th>Feature</th><th>First Use</th><th>After First Use</th><th>Single-Use Price</th></tr></thead>
+          <thead><tr><th>Module</th><th>Access Mode</th><th>Standard Rate</th></tr></thead>
           <tbody id="features-pricing-body"></tbody>
         </table>
       </div>
     </div>
   </main>
   <div id="hv-public-footer"></div>
-  <script src="/assets/js/public-shell.js"></script>
-  <script src="/assets/js/api.js"></script>
+  <script src="/assets/js/public-shell.js?v=20261215"></script>
+  <script src="/assets/js/api.js?v=20261215"></script>
   <script>
     (async function () {
       try {
         const res = await HVApi.get('billing/catalog');
-        const plans = res.data.plans || [];
+        const allPlans = res.data.plans || [];
+        const paidPlans = allPlans.filter(p => Number(p.price_inr) > 0);
+        const plans = paidPlans.length ? paidPlans : allPlans;
         const features = res.data.features || [];
         const pol = res.data.access_policy || {};
         const ab = document.getElementById('access-mode-banner');
         if (ab && pol.global_mode === 'maintenance') {
           ab.style.display = 'block';
           ab.innerHTML = `<div class="hv-banner hv-banner-error"><span>${HVApi.escapeHtml(pol.maintenance_message || 'Scheduled maintenance active.')}</span></div>`;
-        } else if (ab && pol.is_free_window_active) {
-          ab.style.display = 'block';
-          ab.innerHTML = `<div class="hv-banner hv-banner-free"><span><strong>Temporarily Free Access Active</strong> — Platform features are temporarily unlocked by administrator${pol.expires_at ? ' until ' + HVApi.escapeHtml(pol.expires_at) : ''}. Standard plans &amp; pricing below remain preserved.</span></div>`;
         }
 
         document.getElementById('plans-grid').innerHTML = plans.map(p => `
@@ -65,15 +64,15 @@
                 ${p.slug === 'pro' ? '<span class="hv-badge hv-badge-white">Popular</span>' : ''}
               </div>
               <div class="hv-metric-value" style="margin-bottom:6px;">
-                ${p.price_inr === 0 ? '₹0' : '₹' + p.price_inr}<span style="font-size:13px; color:var(--text-muted); font-weight:500;">${p.price_inr === 0 ? ' / 1st use' : '/month'}</span>
+                ${p.price_inr === 0 ? 'Standard' : '₹' + p.price_inr}${p.price_inr === 0 ? '' : '<span style="font-size:13px; color:var(--text-muted); font-weight:500;">/month</span>'}
               </div>
               <p style="font-size:12px; color:var(--text-secondary); margin:0 0 14px;">${HVApi.escapeHtml(p.tagline || '')}</p>
               <ul style="margin:0 0 20px; padding-left:16px; color:var(--text-secondary); font-size:12.5px; line-height:1.7;">
                 ${(p.features || []).map(f => `<li>${HVApi.escapeHtml(f)}</li>`).join('')}
               </ul>
             </div>
-            <a href="${p.price_inr === 0 ? '/register.html' : '/dashboard/#subscription'}" class="btn ${p.slug === 'pro' ? 'btn-primary' : 'btn-secondary'}" style="width:100%;">
-              ${p.price_inr === 0 ? 'Start Free Trial' : 'Subscribe'}
+            <a href="${p.price_inr === 0 ? '/login.html' : '/dashboard/#subscription'}" class="btn ${p.slug === 'pro' ? 'btn-primary' : 'btn-secondary'}" style="width:100%;">
+              ${p.price_inr === 0 ? 'Sign In' : 'Subscribe'}
             </a>
           </div>
         `).join('');
@@ -81,8 +80,7 @@
         document.getElementById('features-pricing-body').innerHTML = features.map(f => `
           <tr>
             <td><strong>${HVApi.escapeHtml(f.name)}</strong><div style="font-size:12px; color:var(--text-muted);">${HVApi.escapeHtml(f.description || '')}</div></td>
-            <td><span class="hv-badge hv-badge-bullish">${f.first_use_free ? 'FREE' : 'PAID'}</span></td>
-            <td><span class="hv-badge">PAID / SUBSCRIPTION</span></td>
+            <td><span class="hv-badge">SUBSCRIPTION / ON-DEMAND</span></td>
             <td class="tabular-nums">₹${f.promo_price_inr ?? f.single_use_price_inr}${f.promo_price_inr ? ` <s style="color:var(--text-muted); font-size:11px;">₹${f.single_use_price_inr}</s>` : ''}</td>
           </tr>
         `).join('');

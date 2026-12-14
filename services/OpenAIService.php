@@ -122,7 +122,7 @@ class OpenAIService
 
         $parsed = json_decode($content, true);
         if (!is_array($parsed)) {
-            Response::error('AI returned malformed structured output. Free trial was NOT consumed.', 502, 'AI_INVALID_JSON');
+            Response::error('AI returned malformed structured output; no usage credit was consumed.', 502, 'AI_INVALID_JSON');
         }
 
         // Strict Backend Sanitization: Strip any concept not currently enabled by Admin

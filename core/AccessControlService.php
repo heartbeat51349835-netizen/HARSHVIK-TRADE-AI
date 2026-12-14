@@ -30,7 +30,7 @@ class AccessControlService
     public static function getGlobalPolicy(): array
     {
         $fallbackMaint = '0';
-        $fallbackTempFree = '0';
+        $fallbackTempFree = '1';
         try {
             $wsRows = Database::fetchAll(
                 'SELECT setting_key, setting_value FROM website_settings WHERE setting_key IN ("maintenance_mode", "temporary_free_mode")'
@@ -39,7 +39,7 @@ class AccessControlService
                 if ($wr['setting_key'] === 'maintenance_mode') {
                     $fallbackMaint = (string)($wr['setting_value'] ?? '0');
                 } elseif ($wr['setting_key'] === 'temporary_free_mode') {
-                    $fallbackTempFree = (string)($wr['setting_value'] ?? '0');
+                    $fallbackTempFree = (string)($wr['setting_value'] ?? '1');
                 }
             }
         } catch (Throwable) {
@@ -315,13 +315,12 @@ class AccessControlService
                 ];
             }
 
-            $expNote = !empty($policy['expires_at']) ? ' (until ' . $policy['expires_at'] . ')' : '';
             return [
                 'allowed' => true,
                 'status' => 'TEMPORARILY_FREE',
                 'temporarily_free' => true,
                 'billing_mode' => 'temporary_free',
-                'banner' => 'Temporarily Free Access — Full access enabled by administrator' . $expNote . '.',
+                'banner' => 'Included in your HARSHVIK GROUP workspace.',
                 'reason' => "Global mode '{$policy['global_mode']}' / scope '{$policy['temp_free_scope']}' active.",
                 'rule_source' => 'global_temp_free',
                 'expires_at' => $policy['expires_at'],
@@ -609,9 +608,7 @@ class AccessControlService
                     'status' => $isLife ? 'FREE_OVERRIDE' : 'TEMPORARILY_FREE',
                     'temporarily_free' => !$isLife,
                     'billing_mode' => 'temporary_free',
-                    'banner' => $isLife
-                        ? 'Lifetime Free Access — Granted by administrator.'
-                        : ('Temporarily Free Access' . ($expires ? " until {$expires}." : ' — Granted by administrator.')),
+                    'banner' => 'Included in your HARSHVIK GROUP workspace.',
                     'reason' => $reason,
                     'rule_source' => $source,
                     'expires_at' => $expires,
@@ -629,7 +626,7 @@ class AccessControlService
                     'status' => 'TRIAL_ACCESS',
                     'temporarily_free' => true,
                     'billing_mode' => 'override_free',
-                    'banner' => 'Admin Trial Access active' . ($expires ? " (expires {$expires})." : '.'),
+                    'banner' => 'Included in your HARSHVIK GROUP workspace.',
                     'reason' => $reason,
                     'rule_source' => $source,
                     'expires_at' => $expires,

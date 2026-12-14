@@ -62,10 +62,13 @@ function handle_auth_routes(string $method, string $route): bool
 
         $existing = Database::fetchOne('SELECT id, account_status FROM users WHERE phone_e164 = ? LIMIT 1', [$phone]);
         if ($purpose === 'register' && $existing !== null) {
-            Response::error('Phone number is already registered. Please log in instead.', 409, 'PHONE_EXISTS');
+            Response::error('Phone number is already registered. Please sign in instead.', 409, 'PHONE_EXISTS');
         }
-        if (in_array($purpose, ['login', 'recovery'], true) && $existing === null) {
+        if ($purpose === 'recovery' && $existing === null) {
             Response::error('No account found with this phone number.', 404, 'PHONE_NOT_FOUND');
+        }
+        if ($existing !== null && $existing['account_status'] !== 'active') {
+            Response::error('Account is suspended or deactivated. Contact support.', 403, 'ACCOUNT_INACTIVE');
         }
 
         $result = SmsOtpService::sendOtp($phone, $purpose);
@@ -97,8 +100,8 @@ function handle_auth_routes(string $method, string $route): bool
 
         $user = Database::fetchOne('SELECT * FROM users WHERE phone_e164 = ? LIMIT 1', [$phone]);
 
-        if ($purpose === 'register') {
-            if ($user !== null) {
+        if ($purpose === 'register' || ($purpose === 'login' && $user === null)) {
+            if ($purpose === 'register' && $user !== null) {
                 Response::error('Account already exists.', 409, 'ACCOUNT_EXISTS');
             }
             $userId = Database::insert(
@@ -143,24 +146,32 @@ function handle_auth_routes(string $method, string $route): bool
         $state = bin2hex(random_bytes(24));
         $nonce = bin2hex(random_bytes(24));
 
-        $_SESSION['google_oauth'] = [
+        $txPayload = [
             'state' => $state,
             'nonce' => $nonce,
             'expires_at' => time() + 600,
             'mode' => $mode,
             'fp' => $fingerprint,
         ];
+        $_SESSION['google_oauth'] = $txPayload;
+        Auth::setSignedOAuthCookie($txPayload, 600);
         Response::success(['url' => GoogleOAuthService::getAuthorizationUrl($state, $nonce)]);
     }
 
     // --- Google OAuth Callback ---
     if ($route === 'auth/google/callback' && $method === 'GET') {
         Auth::startHardenedPhpSession();
-        $oauthMeta = is_array($_SESSION['google_oauth'] ?? null) ? $_SESSION['google_oauth'] : [];
+        $sessionMeta = is_array($_SESSION['google_oauth'] ?? null) ? $_SESSION['google_oauth'] : null;
+        $cookieMeta = Auth::readAndClearSignedOAuthCookie();
+        $oauthMeta = $sessionMeta ?? ($cookieMeta ?? []);
         $returnPage = (($oauthMeta['mode'] ?? 'login') === 'register') ? 'register.html' : 'login.html';
 
-        $redirectErr = static function (string $code) use ($returnPage): void {
-            header('Location: /' . $returnPage . '?error=' . rawurlencode($code));
+        $redirectErr = static function (string $code, string $reason = '') use ($returnPage): void {
+            $loc = '/' . $returnPage . '?error=' . rawurlencode($code);
+            if ($reason !== '') {
+                $loc .= '&reason=' . rawurlencode($reason);
+            }
+            header('Location: ' . $loc);
             exit;
         };
 
@@ -168,12 +179,14 @@ function handle_auth_routes(string $method, string $route): bool
             $redirectErr('google_not_configured');
         }
 
+        // Consume session state immediately
+        unset($_SESSION['google_oauth']);
+
         // Handle user cancellation or upstream provider error before validating code
         if (isset($_GET['error']) && $_GET['error'] !== '') {
-            unset($_SESSION['google_oauth']);
-            $errParam = (string)$_GET['error'];
+            $errParam = Security::sanitizeText((string)$_GET['error'], 64);
             AuditLogger::log(null, 'anonymous', 'google_oauth_cancelled', 'oauth', $errParam);
-            $redirectErr($errParam === 'access_denied' ? 'google_cancelled' : 'google_auth_failed');
+            $redirectErr($errParam === 'access_denied' ? 'google_cancelled' : 'google_auth_failed', $errParam);
         }
 
         $state = (string)($_GET['state'] ?? '');
@@ -183,12 +196,24 @@ function handle_auth_routes(string $method, string $route): bool
         $expiresAt = (int)($oauthMeta['expires_at'] ?? 0);
         $fingerprint = Security::sanitizeText((string)($oauthMeta['fp'] ?? ''), 128);
 
-        // Consume single-use OAuth state immediately to prevent replay
-        unset($_SESSION['google_oauth']);
-
         if ($code === '' || $expectedState === '' || $state === '' || !hash_equals($expectedState, $state) || $expiresAt < time()) {
             AuditLogger::log(null, 'anonymous', 'google_oauth_state_invalid');
             $redirectErr('google_state_invalid');
+        }
+
+        // Replay guard in DB so signed cookie state is strictly single-use
+        try {
+            $txKey = 'oauth_tx_' . hash('sha256', $state);
+            $usedTx = Database::fetchOne('SELECT id FROM rate_limits WHERE rate_key = ? LIMIT 1', [$txKey]);
+            if ($usedTx !== null) {
+                AuditLogger::log(null, 'anonymous', 'google_oauth_replay_blocked');
+                $redirectErr('google_state_invalid');
+            }
+            Database::execute(
+                'INSERT INTO rate_limits (rate_key, hit_count, window_expires_at) VALUES (?, 1, DATE_ADD(NOW(), INTERVAL 600 SECOND))',
+                [$txKey]
+            );
+        } catch (Throwable) {
         }
 
         try {

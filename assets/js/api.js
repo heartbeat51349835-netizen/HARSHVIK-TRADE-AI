@@ -120,25 +120,30 @@ const HVApi = {
     const msgEl = msgId ? document.getElementById(msgId) : null;
     const params = new URLSearchParams(window.location.search);
     const errCode = params.get('error');
+    const errReason = params.get('reason');
     if (errCode && msgEl) {
       msgEl.style.color = 'var(--bearish)';
-      msgEl.textContent = errorMessages[errCode] || 'Google Sign-In could not be completed. Please try again.';
+      let text = errorMessages[errCode] || 'Google Sign-In could not be completed. Please try again.';
+      if (errReason) text += ` (${errReason})`;
+      msgEl.textContent = text;
     }
 
-    (async () => {
-      try {
-        const res = await this.get('auth/providers');
-        const d = res.data || {};
-        const notices = [];
-        if (!d.google_configured) notices.push('Google OAuth requires GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET & GOOGLE_REDIRECT_URI in server .env');
-        if (!d.sms_configured) notices.push('SMS OTP requires SMS_PROVIDER=messagecentral & MessageCentral credentials in server .env');
-        const box = noticeId ? document.getElementById(noticeId) : null;
-        if (notices.length && box) {
-          box.style.display = 'flex';
-          box.innerHTML = `<span style="font-size:12px;">${this.escapeHtml(notices.join(' • '))}</span>`;
-        }
-      } catch {}
-    })();
+    if (noticeId) {
+      (async () => {
+        try {
+          const res = await this.get('auth/providers');
+          const d = res.data || {};
+          const notices = [];
+          if (!d.google_configured) notices.push('Google Sign-In is currently unavailable.');
+          if (!d.sms_configured) notices.push('SMS OTP is currently unavailable.');
+          const box = document.getElementById(noticeId);
+          if (notices.length && box) {
+            box.style.display = 'flex';
+            box.innerHTML = `<span style="font-size:12px;">${this.escapeHtml(notices.join(' • '))}</span>`;
+          }
+        } catch {}
+      })();
+    }
 
     const btn = document.getElementById(buttonId);
     if (!btn) return;

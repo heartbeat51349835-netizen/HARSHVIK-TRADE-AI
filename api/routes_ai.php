@@ -100,7 +100,7 @@ function handle_ai_routes(string $method, string $route): bool
             'billing_mode' => $entitlement['billing_mode'],
             'report' => $validated,
             'updated_entitlement' => EntitlementService::evaluateFeatureAccess($user, 'ai_chart_analysis'),
-        ], $status === 'insufficient_image' ? 'Image quality insufficient; free trial was NOT consumed.' : 'Chart analysis completed.');
+        ], $status === 'insufficient_image' ? 'Image quality insufficient; no usage credit was consumed.' : 'Chart analysis completed.');
     }
 
     // --- Multi-Timeframe Analysis ---

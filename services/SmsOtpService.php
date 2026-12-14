@@ -200,6 +200,7 @@ class SmsOtpService
         $resp = self::httpRequest('GET', $url, ['Accept: application/json']);
 
         if (!$resp['ok']) {
+            error_log('[HARSHVIK OTP] MessageCentral auth token request failed: HTTP ' . $resp['http_code']);
             Response::error('Unable to authenticate with MessageCentral OTP gateway.', 502, 'OTP_AUTH_FAILED');
         }
 
@@ -210,6 +211,7 @@ class SmsOtpService
             ?? ($decoded['token']
             ?? ($decoded['data']['token'] ?? '')));
         if ($statusCode !== 200 || !is_string($token) || $token === '') {
+            error_log('[HARSHVIK OTP] MessageCentral auth missing authToken, responseCode=' . $statusCode);
             Response::error('MessageCentral authentication response missing authToken.', 502, 'OTP_AUTH_FAILED');
         }
 
@@ -250,6 +252,7 @@ class SmsOtpService
         }
 
         if (!$resp['ok']) {
+            error_log('[HARSHVIK OTP] MessageCentral send failed: ' . ($resp['error'] ?? 'unknown'));
             return ['ok' => false, 'error' => $resp['error'] ?? 'OTP gateway error'];
         }
 
@@ -257,8 +260,13 @@ class SmsOtpService
         $respCode = (int)($json['responseCode'] ?? ($json['status'] ?? 0));
         $verificationId = (string)($json['data']['verificationId'] ?? '');
 
+        if ($respCode === 506 && $verificationId !== '') {
+            return ['ok' => true, 'verification_id' => $verificationId];
+        }
+
         if ($respCode !== 200 || $verificationId === '') {
             $errMsg = (string)($json['message'] ?? ($json['data']['errorMessage'] ?? 'MessageCentral rejected send request'));
+            error_log('[HARSHVIK OTP] MessageCentral rejected send: code=' . $respCode . ' msg=' . $errMsg);
             return ['ok' => false, 'error' => $errMsg];
         }
 
@@ -336,7 +344,7 @@ class SmsOtpService
         }
         $code = (int)($json['responseCode'] ?? 0);
         $msg = strtolower((string)($json['message'] ?? ''));
-        return $code === 401 || $code === 505 || str_contains($msg, 'token') || str_contains($msg, 'unauthorized');
+        return $code === 401 || $code === 505 || str_contains($msg, 'token') || str_contains($msg, 'unauthorized') || str_contains($msg, 'expired');
     }
 
     private static function httpRequest(string $method, string $url, array $headers = []): array

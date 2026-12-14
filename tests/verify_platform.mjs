@@ -275,12 +275,29 @@ check('Admin Access Control endpoints require admin auth & support full policy m
   assert.ok(admJs.includes('renderAccessControl') && admJs.includes('previewUser') && admJs.includes('restorePaidMode'));
   assert.ok(admHtml.includes("HVAdmin.go('access-control')"));
 });
-check('Customer Dashboard & Pricing pages reflect Temporary Free Mode without deleting plans', () => {
+check('Customer Dashboard & Pricing pages keep promotional free/trial labels removed while backend Temporary Free Mode remains active', () => {
   const dash = fs.readFileSync(path.join(root, 'assets/js/dashboard.js'), 'utf8');
   const pricing = fs.readFileSync(path.join(root, 'pricing.html'), 'utf8');
-  assert.ok(dash.includes('TEMPORARILY FREE ACCESS'));
-  assert.ok(dash.includes('Temporarily Free Access Active'));
-  assert.ok(pricing.includes('Temporarily Free Access Active'));
+  const idx = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
+  const feat = fs.readFileSync(path.join(root, 'features.html'), 'utf8');
+  const ac = fs.readFileSync(path.join(root, 'core/AccessControlService.php'), 'utf8');
+  assert.ok(!dash.includes('TEMPORARILY FREE ACCESS'));
+  assert.ok(!dash.includes('Temporarily Free Access Active'));
+  assert.ok(!dash.includes('Free Trial Member'));
+  assert.ok(!pricing.includes('Temporarily Free Access Active'));
+  assert.ok(!pricing.includes('1st Use Free'));
+  assert.ok(!idx.includes('Free Trial'));
+  assert.ok(!feat.includes('Free Trial'));
+  assert.ok(ac.includes("\$fallbackTempFree = '1'"));
+  assert.ok(pricing.includes('billing/catalog') && dash.includes('billing/catalog') && dash.includes('Transaction History'));
+});
+check('Phone normalization handles leading-zero 11-digit Indian numbers and Google OAuth uses signed fallback cookie', () => {
+  const sec = fs.readFileSync(path.join(root, 'core/Security.php'), 'utf8');
+  const auth = fs.readFileSync(path.join(root, 'core/Auth.php'), 'utf8');
+  const rAuth = fs.readFileSync(path.join(root, 'api/routes_auth.php'), 'utf8');
+  assert.ok(sec.includes("strlen(\$digits) === 11 && str_starts_with(\$digits, '0')"));
+  assert.ok(auth.includes('setSignedOAuthCookie') && auth.includes('readAndClearSignedOAuthCookie'));
+  assert.ok(auth.includes('hv_oauth_tx') && rAuth.includes('setSignedOAuthCookie') && rAuth.includes('readAndClearSignedOAuthCookie'));
 });
 
 console.log(`\nALL ${passed} VERIFICATION CHECKS PASSED.`);

@@ -32,10 +32,8 @@ const HVDash = {
 
       document.getElementById('dd-user-name').textContent = this.state.user.full_name;
       document.getElementById('dd-user-role').textContent = this.state.isAdmin
-        ? 'Administrator (Unlimited Free)'
-        : this.state.accessPolicy.is_free_window_active
-          ? 'Temporarily Free Access'
-          : (this.state.subscription ? this.state.subscription.name : 'Free Trial Member');
+        ? 'Administrator'
+        : (this.state.subscription ? this.state.subscription.name : 'Member');
       document.getElementById('user-initials').textContent = (this.state.user.full_name || 'TR').slice(0, 2).toUpperCase();
       if (this.state.isAdmin) {
         document.getElementById('admin-link-item').style.display = 'flex';
@@ -74,18 +72,18 @@ const HVDash = {
   },
 
   getEntitlement(featureKey) {
-    return this.state.entitlements.find(f => f.feature_key === featureKey) || { status: 'FREE', allowed: true, banner: 'Your first use of this feature is FREE.' };
+    return this.state.entitlements.find(f => f.feature_key === featureKey) || { status: 'ACTIVE', allowed: true, banner: '' };
   },
 
   renderEntitlementBanner(featureKey) {
     const ent = this.getEntitlement(featureKey);
-    const cls = (ent.status === 'FREE' || ent.status === 'SUBSCRIBED' || ent.status === 'ADMIN_UNLIMITED' || ent.status === 'TEMPORARILY_FREE' || ent.status === 'FREE_OVERRIDE' || ent.status === 'TRIAL_ACCESS')
-      ? 'hv-banner-free'
-      : (ent.status === 'MAINTENANCE' || ent.status === 'SUSPENDED' || ent.status === 'DISABLED')
-        ? 'hv-banner-error'
-        : (ent.status === 'USED' ? 'hv-banner-paid' : '');
-    const badgeLabel = ent.status === 'TEMPORARILY_FREE' ? 'TEMPORARILY FREE ACCESS' : ent.status;
-    const upgradeBtn = (!ent.allowed && !['MAINTENANCE', 'SUSPENDED', 'DISABLED', 'LOCKED', 'QUOTA_EXCEEDED'].includes(ent.status))
+    if (ent.allowed) {
+      return '';
+    }
+    const cls = (ent.status === 'MAINTENANCE' || ent.status === 'SUSPENDED' || ent.status === 'DISABLED')
+      ? 'hv-banner-error'
+      : 'hv-banner-paid';
+    const upgradeBtn = !['MAINTENANCE', 'SUSPENDED', 'DISABLED', 'LOCKED', 'QUOTA_EXCEEDED'].includes(ent.status)
       ? `<div style="display:flex; gap:8px;">
            <button class="btn btn-secondary btn-sm" onclick="HVDash.buyFeature('${featureKey}')">Unlock Once (₹${ent.effective_price_inr ?? ent.single_use_price_inr})</button>
            <button class="btn btn-primary btn-sm" onclick="HVDash.go('subscription')">Upgrade Plan</button>
@@ -94,7 +92,7 @@ const HVDash = {
     return `
       <div class="hv-banner ${cls}" style="margin-bottom:16px;">
         <div>
-          <span class="hv-badge ${ent.allowed ? 'hv-badge-bullish' : 'hv-badge-warning'}" style="margin-right:8px;">${HVApi.escapeHtml(badgeLabel)}</span>
+          <span class="hv-badge hv-badge-warning" style="margin-right:8px;">${HVApi.escapeHtml(ent.status)}</span>
           <span style="font-size:13px;">${HVApi.escapeHtml(ent.banner)}</span>
         </div>
         ${upgradeBtn}
@@ -160,30 +158,26 @@ const HVDash = {
 
       const js = d.journal_stats;
       const chartEnt = this.getEntitlement('ai_chart_analysis');
-      const freeActive = Boolean(this.state.accessPolicy?.is_free_window_active);
       const tierLabel = this.state.isAdmin
-        ? 'Admin Unlimited'
-        : freeActive
-          ? 'Temporarily Free Access'
-          : (this.state.subscription ? HVApi.escapeHtml(this.state.subscription.name) : 'Free First-Use Tier');
+        ? 'Administrator'
+        : (this.state.subscription ? HVApi.escapeHtml(this.state.subscription.name) : 'Active Member');
 
       main.innerHTML = `
         <div class="hv-flex-between" style="margin-bottom:20px;">
           <div>
             <h1 style="margin:0; font-size:24px;">Welcome, ${HVApi.escapeHtml(this.state.user.full_name)}</h1>
-            <div style="color:var(--text-muted); font-size:13px;">Access Status: <strong style="color:${freeActive ? 'var(--bullish)' : 'var(--text-primary)'};">${tierLabel}</strong></div>
+            <div style="color:var(--text-muted); font-size:13px;">Membership: <strong style="color:var(--text-primary);">${tierLabel}</strong></div>
           </div>
           <div style="display:flex; gap:8px;">
             <button class="btn btn-secondary" onclick="HVDash.go('mtf')">Multi-Timeframe</button>
             <button class="btn btn-primary" onclick="HVDash.go('analyzer')">+ New Chart Analysis</button>
           </div>
         </div>
-        ${freeActive ? `<div class="hv-banner hv-banner-free" style="margin-bottom:18px;"><span><strong>Temporarily Free Access Active</strong> — All platform modules are unlocked with zero payment or credit deductions.</span></div>` : ''}
 
         <div class="hv-grid-4" style="margin-bottom:20px;">
           <div class="hv-card hv-card-compact">
             <div class="hv-micro-label">Chart Analysis Access</div>
-            <div class="hv-metric-value" style="margin:6px 0; font-size:18px;">${HVApi.escapeHtml(chartEnt.status)}</div>
+            <div class="hv-metric-value" style="margin:6px 0; font-size:18px;">${HVApi.escapeHtml(chartEnt.allowed ? 'Active' : chartEnt.status)}</div>
             <div style="font-size:12px; color:var(--text-muted);">${chartEnt.allowed ? 'Ready to run' : 'Upgrade required'}</div>
           </div>
           <div class="hv-card hv-card-compact">
@@ -1206,12 +1200,10 @@ const HVDash = {
     const pol = cat.data.access_policy || {};
     const polBanner = pol.global_mode === 'maintenance'
       ? `<div class="hv-banner hv-banner-error" style="margin-bottom:16px;"><span>${HVApi.escapeHtml(pol.maintenance_message || 'Platform maintenance active.')}</span></div>`
-      : pol.is_free_window_active
-        ? `<div class="hv-banner hv-banner-free" style="margin-bottom:16px;"><span><strong>Temporarily Free Access Active</strong> — Existing subscriptions, plans, and credits remain preserved${pol.expires_at ? ' (scheduled until ' + HVApi.escapeHtml(pol.expires_at) + ')' : ''}.</span></div>`
-        : '';
+      : '';
 
     main.innerHTML = `
-      <h1 style="margin:0 0 16px; font-size:24px;">Subscription &amp; Feature Entitlements</h1>
+      <h1 style="margin:0 0 16px; font-size:24px;">Subscription &amp; Module Access</h1>
       ${polBanner}
 
       <div class="hv-grid-3" style="margin-bottom:24px;">
@@ -1228,17 +1220,17 @@ const HVDash = {
       </div>
 
       <div class="hv-card" style="margin-bottom:20px;">
-        <h3 style="margin:0 0 12px;">Your Per-Feature Access Status</h3>
+        <h3 style="margin:0 0 12px;">Your Module Access Status</h3>
         <div class="hv-table-wrap">
           <table class="hv-table">
-            <thead><tr><th>Feature</th><th>Status</th><th>Single-Use Price</th><th>Action</th></tr></thead>
+            <thead><tr><th>Module</th><th>Status</th><th>Single-Use Rate</th><th>Action</th></tr></thead>
             <tbody>
               ${this.state.entitlements.map(f => `
                 <tr>
-                  <td><strong>${HVApi.escapeHtml(f.name)}</strong><div style="font-size:12px; color:var(--text-muted);">${HVApi.escapeHtml(f.banner)}</div></td>
-                  <td><span class="hv-badge ${f.allowed ? 'hv-badge-bullish' : 'hv-badge-warning'}">${HVApi.escapeHtml(f.status)}</span></td>
+                  <td><strong>${HVApi.escapeHtml(f.name)}</strong>${!f.allowed && f.banner ? `<div style="font-size:12px; color:var(--text-muted);">${HVApi.escapeHtml(f.banner)}</div>` : ''}</td>
+                  <td><span class="hv-badge ${f.allowed ? 'hv-badge-bullish' : 'hv-badge-warning'}">${HVApi.escapeHtml(f.allowed ? 'ACTIVE' : f.status)}</span></td>
                   <td class="tabular-nums">₹${f.promo_price_inr ?? f.single_use_price_inr}</td>
-                  <td>${!f.allowed ? `<button class="btn btn-secondary btn-sm" onclick="HVDash.buyFeature('${f.feature_key}')">Buy 1 Use</button>` : 'Available'}</td>
+                  <td>${!f.allowed ? `<button class="btn btn-secondary btn-sm" onclick="HVDash.buyFeature('${f.feature_key}')">Unlock</button>` : 'Active'}</td>
                 </tr>
               `).join('')}
             </tbody>

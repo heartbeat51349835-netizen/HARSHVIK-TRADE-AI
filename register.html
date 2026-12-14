@@ -5,17 +5,14 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Register — HARSHVIK GROUP</title>
   <link rel="icon" type="image/svg+xml" href="/assets/images/favicon.svg" />
-  <link rel="stylesheet" href="/assets/css/theme.css" />
+  <link rel="stylesheet" href="/assets/css/theme.css?v=20261215" />
 </head>
 <body>
   <div id="hv-public-header"></div>
   <main class="hv-container" style="padding: 52px 14px; max-width:480px;">
     <div class="hv-card">
-      <div class="hv-badge hv-badge-bullish" style="margin-bottom:10px;">1st Use Free On All Core Features</div>
       <h1 style="margin:0 0 6px; font-size:24px;">Create HARSHVIK GROUP Account</h1>
       <p style="color:var(--text-secondary); margin:0 0 20px; font-size:13px;">Register via Google OAuth 2.0 or verified Mobile OTP.</p>
-
-      <div id="provider-notice" style="display:none; margin-bottom:14px;" class="hv-banner hv-banner-paid"></div>
 
       <button type="button" id="google-reg-btn" class="btn hv-btn-google" style="margin-bottom:16px;">
         <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
@@ -59,47 +56,63 @@
     </div>
   </main>
   <div id="hv-public-footer"></div>
-  <script src="/assets/js/public-shell.js"></script>
-  <script src="/assets/js/api.js"></script>
+  <script src="/assets/js/public-shell.js?v=20261215"></script>
+  <script src="/assets/js/api.js?v=20261215"></script>
   <script>
     HVApi.initGoogleAuth({
       buttonId: 'google-reg-btn',
       mode: 'register',
       msgId: 'reg-msg',
-      noticeId: 'provider-notice',
+      noticeId: null,
     });
 
-    document.getElementById('reg-send-otp').addEventListener('click', async () => {
-      const msg = document.getElementById('reg-msg');
+    const regSendBtn = document.getElementById('reg-send-otp');
+    const regOtpStep = document.getElementById('reg-otp-step');
+    const regMsg = document.getElementById('reg-msg');
+
+    async function handleRegSendOtp() {
+      regSendBtn.disabled = true;
+      regSendBtn.textContent = 'Sending OTP...';
+      regMsg.style.color = 'var(--text-secondary)';
+      regMsg.textContent = 'Sending OTP...';
       try {
         const res = await HVApi.post('auth/otp/send', {
-          phone: document.getElementById('reg-phone').value,
+          phone: document.getElementById('reg-phone').value.trim(),
           purpose: 'register',
         });
-        document.getElementById('reg-otp-step').style.display = 'flex';
-        msg.style.color = 'var(--bullish)';
-        msg.textContent = `Verification OTP sent to ${res.data.masked_phone}.`;
+        regOtpStep.style.display = 'flex';
+        regMsg.style.color = 'var(--bullish)';
+        regMsg.textContent = `Verification OTP sent to ${res.data.masked_phone}.`;
+        regSendBtn.textContent = 'Resend OTP';
       } catch (e) {
-        msg.style.color = 'var(--bearish)';
-        msg.textContent = e.message;
+        regMsg.style.color = 'var(--bearish)';
+        regMsg.textContent = e.message;
+        regSendBtn.textContent = 'Send Verification OTP';
+      } finally {
+        regSendBtn.disabled = false;
       }
-    });
+    }
+
+    regSendBtn.addEventListener('click', handleRegSendOtp);
 
     document.getElementById('reg-form').addEventListener('submit', async (e) => {
       e.preventDefault();
-      const msg = document.getElementById('reg-msg');
+      if (regOtpStep.style.display === 'none') {
+        await handleRegSendOtp();
+        return;
+      }
       try {
         const res = await HVApi.post('auth/otp/verify', {
-          full_name: document.getElementById('reg-name').value,
-          phone: document.getElementById('reg-phone').value,
-          otp: document.getElementById('reg-otp').value,
+          full_name: document.getElementById('reg-name').value.trim(),
+          phone: document.getElementById('reg-phone').value.trim(),
+          otp: document.getElementById('reg-otp').value.trim(),
           purpose: 'register',
           device_fingerprint: HVApi.getDeviceFingerprint(),
         });
-        window.location.href = res.data.redirect || '/dashboard/';
+        window.location.replace(res.data.redirect || '/dashboard/');
       } catch (e) {
-        msg.style.color = 'var(--bearish)';
-        msg.textContent = e.message;
+        regMsg.style.color = 'var(--bearish)';
+        regMsg.textContent = e.message;
       }
     });
   </script>
