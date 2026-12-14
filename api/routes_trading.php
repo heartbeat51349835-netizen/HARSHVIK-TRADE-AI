@@ -42,6 +42,7 @@ function handle_trading_routes(string $method, string $route): bool
     // --- Customer Dashboard Overview Aggregation ---
     if ($route === 'dashboard/overview' && $method === 'GET') {
         $user = Auth::requireUser();
+        AccessControlService::enforce($user, 'user_dashboard');
         $uid = (int)$user['id'];
 
         $recentAnalyses = Database::fetchAll(
@@ -85,10 +86,7 @@ function handle_trading_routes(string $method, string $route): bool
         Auth::verifyCsrf($user);
         $uid = (int)$user['id'];
 
-        $entitlement = EntitlementService::evaluateFeatureAccess($user, 'trading_journal');
-        if (!$entitlement['allowed']) {
-            Response::error($entitlement['banner'], 402, 'PAYMENT_REQUIRED', $entitlement);
-        }
+        $entitlement = AccessControlService::enforce($user, 'trading_journal');
 
         $b = Security::readJsonBody();
         $instrument = Security::sanitizeText($b['instrument'] ?? '', 64);
@@ -182,10 +180,7 @@ function handle_trading_routes(string $method, string $route): bool
     if ($route === 'alerts' && $method === 'POST') {
         $user = Auth::requireUser();
         Auth::verifyCsrf($user);
-        $entitlement = EntitlementService::evaluateFeatureAccess($user, 'watchlist_alerts');
-        if (!$entitlement['allowed']) {
-            Response::error($entitlement['banner'], 402, 'PAYMENT_REQUIRED', $entitlement);
-        }
+        $entitlement = AccessControlService::enforce($user, 'watchlist_alerts');
         $b = Security::readJsonBody();
         $id = Database::insert(
             'INSERT INTO market_alerts (user_id, market_code, instrument, timeframe, alert_type, threshold_value, channels_json)
@@ -214,7 +209,8 @@ function handle_trading_routes(string $method, string $route): bool
 
     // --- Market Quotes, Scanner & Economic Calendar ---
     if ($route === 'market/quotes' && $method === 'GET') {
-        Auth::requireUser();
+        $user = Auth::requireUser();
+        AccessControlService::enforce($user, 'market_intelligence');
         $symbols = explode(',', (string)($_GET['symbols'] ?? 'EUR/USD,XAU/USD,BTC/USD'));
         Response::success(MarketDataService::getLiveQuotes($symbols));
     }
@@ -222,10 +218,7 @@ function handle_trading_routes(string $method, string $route): bool
     if ($route === 'market/scanner' && $method === 'POST') {
         $user = Auth::requireUser();
         Auth::verifyCsrf($user);
-        $entitlement = EntitlementService::evaluateFeatureAccess($user, 'market_scanner');
-        if (!$entitlement['allowed']) {
-            Response::error($entitlement['banner'], 402, 'PAYMENT_REQUIRED', $entitlement);
-        }
+        $entitlement = AccessControlService::enforce($user, 'market_scanner');
         $filters = Security::readJsonBody();
         $scan = MarketDataService::getScannerResults($filters);
         EntitlementService::consumeAfterSuccess($user, $entitlement, 'market_scanner');
@@ -233,7 +226,8 @@ function handle_trading_routes(string $method, string $route): bool
     }
 
     if ($route === 'market/economic-calendar' && $method === 'GET') {
-        Auth::requireUser();
+        $user = Auth::requireUser();
+        AccessControlService::enforce($user, 'market_intelligence');
         Response::success(MarketDataService::getEconomicCalendar());
     }
 
@@ -241,10 +235,7 @@ function handle_trading_routes(string $method, string $route): bool
     if ($route === 'tools/calculator-access' && $method === 'POST') {
         $user = Auth::requireUser();
         Auth::verifyCsrf($user);
-        $entitlement = EntitlementService::evaluateFeatureAccess($user, 'risk_calculator');
-        if (!$entitlement['allowed']) {
-            Response::error($entitlement['banner'], 402, 'PAYMENT_REQUIRED', $entitlement);
-        }
+        $entitlement = AccessControlService::enforce($user, 'risk_calculator');
         EntitlementService::consumeAfterSuccess($user, $entitlement, 'risk_calculator');
         Response::success(['unlocked' => true, 'entitlement' => EntitlementService::evaluateFeatureAccess($user, 'risk_calculator')]);
     }

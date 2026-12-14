@@ -206,6 +206,20 @@ img {
   border-color: rgba(239, 68, 68, 0.3);
 }
 
+.hv-btn-google {
+  width: 100%;
+  min-height: 42px;
+  background: #131314;
+  color: #e3e3e3;
+  border: 1px solid #3c4043;
+  font-weight: 500;
+  gap: 10px;
+}
+.hv-btn-google:hover:not(:disabled) {
+  background: #1f2023;
+  border-color: #8e918f;
+}
+
 .btn-sm { padding: 5px 11px; min-height: 30px; font-size: 12px; }
 .btn-lg { padding: 11px 22px; min-height: 44px; font-size: 14px; }
 

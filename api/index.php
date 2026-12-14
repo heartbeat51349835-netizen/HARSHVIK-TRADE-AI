@@ -11,6 +11,7 @@ require_once ROOT_PATH . '/core/Response.php';
 require_once ROOT_PATH . '/core/Security.php';
 require_once ROOT_PATH . '/core/AuditLogger.php';
 require_once ROOT_PATH . '/core/Auth.php';
+require_once ROOT_PATH . '/core/AccessControlService.php';
 require_once ROOT_PATH . '/core/EntitlementService.php';
 
 require_once ROOT_PATH . '/services/SmsOtpService.php';

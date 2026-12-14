@@ -56,17 +56,22 @@ const HVDash = {
 
   renderEntitlementBanner(featureKey) {
     const ent = this.getEntitlement(featureKey);
-    const cls = ent.status === 'FREE' || ent.status === 'SUBSCRIBED' || ent.status === 'ADMIN_UNLIMITED' ? 'hv-banner-free' : ent.status === 'USED' ? 'hv-banner-paid' : '';
-    const upgradeBtn = (!ent.allowed)
+    const cls = (ent.status === 'FREE' || ent.status === 'SUBSCRIBED' || ent.status === 'ADMIN_UNLIMITED' || ent.status === 'TEMPORARILY_FREE' || ent.status === 'FREE_OVERRIDE' || ent.status === 'TRIAL_ACCESS')
+      ? 'hv-banner-free'
+      : (ent.status === 'MAINTENANCE' || ent.status === 'SUSPENDED' || ent.status === 'DISABLED')
+        ? 'hv-banner-error'
+        : (ent.status === 'USED' ? 'hv-banner-paid' : '');
+    const badgeLabel = ent.status === 'TEMPORARILY_FREE' ? 'TEMPORARILY FREE ACCESS' : ent.status;
+    const upgradeBtn = (!ent.allowed && !['MAINTENANCE', 'SUSPENDED', 'DISABLED', 'LOCKED', 'QUOTA_EXCEEDED'].includes(ent.status))
       ? `<div style="display:flex; gap:8px;">
-           <button class="btn btn-secondary btn-sm" onclick="HVDash.buyFeature('${featureKey}')">Unlock Once (₹${ent.single_use_price_inr})</button>
+           <button class="btn btn-secondary btn-sm" onclick="HVDash.buyFeature('${featureKey}')">Unlock Once (₹${ent.effective_price_inr ?? ent.single_use_price_inr})</button>
            <button class="btn btn-primary btn-sm" onclick="HVDash.go('subscription')">Upgrade Plan</button>
          </div>`
       : '';
     return `
       <div class="hv-banner ${cls}" style="margin-bottom:16px;">
         <div>
-          <span class="hv-badge ${ent.allowed ? 'hv-badge-bullish' : 'hv-badge-warning'}" style="margin-right:8px;">${HVApi.escapeHtml(ent.status)}</span>
+          <span class="hv-badge ${ent.allowed ? 'hv-badge-bullish' : 'hv-badge-warning'}" style="margin-right:8px;">${HVApi.escapeHtml(badgeLabel)}</span>
           <span style="font-size:13px;">${HVApi.escapeHtml(ent.banner)}</span>
         </div>
         ${upgradeBtn}
@@ -1157,8 +1162,16 @@ const HVDash = {
     const plans = (cat.data.plans || []).filter(p => p.price_inr > 0);
     await this.refreshEntitlements();
 
+    const pol = cat.data.access_policy || {};
+    const polBanner = pol.global_mode === 'maintenance'
+      ? `<div class="hv-banner hv-banner-error" style="margin-bottom:16px;"><span>${HVApi.escapeHtml(pol.maintenance_message || 'Platform maintenance active.')}</span></div>`
+      : pol.is_free_window_active
+        ? `<div class="hv-banner hv-banner-free" style="margin-bottom:16px;"><span><strong>Temporarily Free Access Active</strong> — Existing subscriptions, plans, and credits remain preserved${pol.expires_at ? ' (scheduled until ' + HVApi.escapeHtml(pol.expires_at) + ')' : ''}.</span></div>`
+        : '';
+
     main.innerHTML = `
-      <h1 style="margin:0 0 16px; font-size:24px;">Subscription & Feature Entitlements</h1>
+      <h1 style="margin:0 0 16px; font-size:24px;">Subscription &amp; Feature Entitlements</h1>
+      ${polBanner}
 
       <div class="hv-grid-3" style="margin-bottom:24px;">
         ${plans.map(p => `

@@ -100,6 +100,68 @@ const HVApi = {
     }
     return 'fp_' + Math.abs(hash).toString(16);
   },
+
+  initGoogleAuth({ buttonId, mode = 'login', msgId, noticeId = 'provider-notice' }) {
+    const errorMessages = {
+      google_not_configured: 'Google Sign-In is not configured on the server yet.',
+      google_cancelled: 'Google Sign-In was cancelled before completion.',
+      google_state_invalid: 'Google OAuth security verification expired. Please try again.',
+      google_token_error: 'Could not complete Google authorization. Please try again.',
+      google_id_token_missing: 'Google authentication token was missing. Please try again.',
+      google_id_token_invalid: 'Google identity verification failed. Please try again.',
+      google_token_expired: 'Google authentication token expired. Please try again.',
+      google_unverified_email: 'A verified email address on your Google account is required.',
+      google_account_conflict: 'This email is linked to another Google identity or unverified credential. Contact support.',
+      google_admin_blocked: 'Administrator accounts must sign in through Admin Login.',
+      google_server_error: 'Temporary authentication error while signing in with Google.',
+      account_inactive: 'Your account is suspended or deactivated. Contact support.',
+    };
+
+    const msgEl = msgId ? document.getElementById(msgId) : null;
+    const params = new URLSearchParams(window.location.search);
+    const errCode = params.get('error');
+    if (errCode && msgEl) {
+      msgEl.style.color = 'var(--bearish)';
+      msgEl.textContent = errorMessages[errCode] || 'Google Sign-In could not be completed. Please try again.';
+    }
+
+    (async () => {
+      try {
+        const res = await this.get('auth/providers');
+        const d = res.data || {};
+        const notices = [];
+        if (!d.google_configured) notices.push('Google OAuth requires GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET & GOOGLE_REDIRECT_URI in server .env');
+        if (!d.sms_configured) notices.push('SMS OTP requires SMS_PROVIDER=messagecentral & MessageCentral credentials in server .env');
+        const box = noticeId ? document.getElementById(noticeId) : null;
+        if (notices.length && box) {
+          box.style.display = 'flex';
+          box.innerHTML = `<span style="font-size:12px;">${this.escapeHtml(notices.join(' • '))}</span>`;
+        }
+      } catch {}
+    })();
+
+    const btn = document.getElementById(buttonId);
+    if (!btn) return;
+    btn.addEventListener('click', async () => {
+      const originalHtml = btn.innerHTML;
+      btn.disabled = true;
+      btn.textContent = 'Redirecting to Google...';
+      if (msgEl) msgEl.textContent = '';
+      try {
+        const fp = encodeURIComponent(this.getDeviceFingerprint());
+        const m = mode === 'register' ? 'register' : 'login';
+        const res = await this.get(`auth/google/url?mode=${m}&fp=${fp}`);
+        window.location.href = res.data.url;
+      } catch (e) {
+        btn.disabled = false;
+        btn.innerHTML = originalHtml;
+        if (msgEl) {
+          msgEl.style.color = 'var(--bearish)';
+          msgEl.textContent = e.message;
+        }
+      }
+    });
+  },
 };
 
 window.HVApi = HVApi;

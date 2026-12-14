@@ -1,6 +1,6 @@
 <?php
 /**
- * HARSHVIK AI - Admin Control Center REST API Routes
+ * HARSHVIK GROUP - Admin Control Center REST API Routes
  * Strictly requires authenticated Super Admin or Admin role.
  */
 
@@ -26,6 +26,7 @@ function handle_admin_routes(string $method, string $route): bool
         $apiCost = (float)(Database::fetchOne('SELECT COALESCE(SUM(cost_usd), 0) AS s FROM api_usage_logs WHERE is_test_record = 0')['s'] ?? 0);
         $testAnalyses = (int)(Database::fetchOne('SELECT COUNT(*) AS c FROM ai_analyses WHERE is_test_record = 1')['c'] ?? 0);
 
+        $policy = AccessControlService::getGlobalPolicy();
         Response::success([
             'total_customers' => $totalCustomers,
             'active_subscriptions' => $activeSubs,
@@ -37,6 +38,7 @@ function handle_admin_routes(string $method, string $route): bool
             'openai_configured' => OpenAIService::isConfigured(),
             'razorpay_configured' => RazorpayService::isConfigured(),
             'google_configured' => GoogleOAuthService::isConfigured(),
+            'access_policy' => $policy,
         ]);
     }
 
@@ -229,27 +231,63 @@ function handle_admin_routes(string $method, string $route): bool
 
     if ($route === 'admin/plans' && $method === 'PATCH') {
         $b = Security::readJsonBody();
+        $planId = (int)($b['id'] ?? 0);
+        $prev = Database::fetchOne('SELECT * FROM subscription_plans WHERE id = ? LIMIT 1', [$planId]);
+        if ($prev === null) {
+            Response::error('Subscription plan not found.', 404);
+        }
+        $price = max(0.0, (float)($b['price_inr'] ?? $prev['price_inr']));
+        $cycleDays = max(1, (int)($b['billing_cycle_days'] ?? $prev['billing_cycle_days']));
+        $monthlyLim = max(0, (int)($b['monthly_analysis_limit'] ?? $prev['monthly_analysis_limit']));
+        $dailyLim = max(0, (int)($b['daily_analysis_limit'] ?? $prev['daily_analysis_limit']));
+        $isActive = array_key_exists('is_active', $b) ? (!empty($b['is_active']) ? 1 : 0) : (int)$prev['is_active'];
+
         Database::execute(
-            'UPDATE subscription_plans SET price_inr = ?, monthly_analysis_limit = ?, daily_analysis_limit = ?, is_active = ? WHERE id = ?',
-            [(float)$b['price_inr'], (int)$b['monthly_analysis_limit'], (int)$b['daily_analysis_limit'], !empty($b['is_active']) ? 1 : 0, (int)$b['id']]
+            'UPDATE subscription_plans SET price_inr = ?, billing_cycle_days = ?, monthly_analysis_limit = ?, daily_analysis_limit = ?, is_active = ? WHERE id = ?',
+            [$price, $cycleDays, $monthlyLim, $dailyLim, $isActive, $planId]
         );
-        AuditLogger::log((int)$admin['id'], $admin['role_slug'], 'plan_updated', 'plan', (string)$b['id'], $b);
+        AccessControlService::logAccessChange((int)$admin['id'], 'plan_updated', 'plan', (string)$planId, $prev, [
+            'price_inr' => $price,
+            'billing_cycle_days' => $cycleDays,
+            'monthly_analysis_limit' => $monthlyLim,
+            'daily_analysis_limit' => $dailyLim,
+            'is_active' => $isActive,
+        ]);
         Response::success(null, 'Subscription plan updated.');
     }
 
     if ($route === 'admin/features' && $method === 'PATCH') {
         $b = Security::readJsonBody();
+        $featId = (int)($b['id'] ?? 0);
+        $prev = Database::fetchOne('SELECT * FROM features_catalog WHERE id = ? LIMIT 1', [$featId]);
+        if ($prev === null) {
+            Response::error('Feature not found.', 404);
+        }
+        $firstFree = array_key_exists('first_use_free', $b) ? (!empty($b['first_use_free']) ? 1 : 0) : (int)$prev['first_use_free'];
+        $singlePrice = max(0.0, (float)($b['single_use_price_inr'] ?? $prev['single_use_price_inr']));
+        $promoPrice = array_key_exists('promo_price_inr', $b)
+            ? ($b['promo_price_inr'] !== '' && $b['promo_price_inr'] !== null ? max(0.0, (float)$b['promo_price_inr']) : null)
+            : ($prev['promo_price_inr'] !== null ? (float)$prev['promo_price_inr'] : null);
+        $isEnabled = array_key_exists('is_enabled', $b) ? (!empty($b['is_enabled']) ? 1 : 0) : (int)$prev['is_enabled'];
+        $dailyLim = array_key_exists('daily_limit', $b)
+            ? ($b['daily_limit'] !== '' && $b['daily_limit'] !== null ? max(0, (int)$b['daily_limit']) : null)
+            : $prev['daily_limit'];
+        $monthlyLim = array_key_exists('monthly_limit', $b)
+            ? ($b['monthly_limit'] !== '' && $b['monthly_limit'] !== null ? max(0, (int)$b['monthly_limit']) : null)
+            : $prev['monthly_limit'];
+
         Database::execute(
-            'UPDATE features_catalog SET first_use_free = ?, single_use_price_inr = ?, promo_price_inr = ?, is_enabled = ? WHERE id = ?',
-            [
-                !empty($b['first_use_free']) ? 1 : 0,
-                (float)$b['single_use_price_inr'],
-                isset($b['promo_price_inr']) && $b['promo_price_inr'] !== '' ? (float)$b['promo_price_inr'] : null,
-                !empty($b['is_enabled']) ? 1 : 0,
-                (int)$b['id'],
-            ]
+            'UPDATE features_catalog SET first_use_free = ?, single_use_price_inr = ?, promo_price_inr = ?, daily_limit = ?, monthly_limit = ?, is_enabled = ? WHERE id = ?',
+            [$firstFree, $singlePrice, $promoPrice, $dailyLim, $monthlyLim, $isEnabled, $featId]
         );
-        AuditLogger::log((int)$admin['id'], $admin['role_slug'], 'feature_pricing_updated', 'feature', (string)$b['id'], $b);
+        AccessControlService::logAccessChange((int)$admin['id'], 'feature_pricing_updated', 'feature', (string)$featId, $prev, [
+            'first_use_free' => $firstFree,
+            'single_use_price_inr' => $singlePrice,
+            'promo_price_inr' => $promoPrice,
+            'daily_limit' => $dailyLim,
+            'monthly_limit' => $monthlyLim,
+            'is_enabled' => $isEnabled,
+        ]);
         Response::success(null, 'Feature pricing & trial settings updated.');
     }
 
@@ -303,6 +341,331 @@ function handle_admin_routes(string $method, string $route): bool
             'SELECT a.*, u.full_name FROM audit_logs a LEFT JOIN users u ON u.id = a.actor_user_id ORDER BY a.id DESC LIMIT 150'
         );
         Response::success($logs);
+    }
+
+    // --- Access Control Center (Global Mode, Temporary Free Mode, User/Group/Role/Feature Rules, Preview & Logs) ---
+    if ($route === 'admin/access/overview' && $method === 'GET') {
+        $policy = AccessControlService::getGlobalPolicy();
+        $features = Database::fetchAll('SELECT * FROM features_catalog ORDER BY id ASC');
+        $plans = Database::fetchAll('SELECT * FROM subscription_plans ORDER BY sort_order ASC');
+        $roles = Database::fetchAll('SELECT id, slug, name FROM user_roles ORDER BY id ASC');
+
+        $groups = [];
+        $rules = [];
+        $logs = [];
+        try {
+            $groups = Database::fetchAll(
+                'SELECT g.*, (SELECT COUNT(*) FROM user_group_members m WHERE m.group_id = g.id) AS member_count
+                 FROM user_groups g ORDER BY g.id DESC'
+            );
+            $rules = Database::fetchAll(
+                'SELECT ar.*, u.full_name AS target_user_name, u.email AS target_user_email, grp.name AS target_group_name
+                 FROM access_rules ar
+                 LEFT JOIN users u ON (ar.target_type = "user" AND ar.target_id = CAST(u.id AS CHAR))
+                 LEFT JOIN user_groups grp ON (ar.target_type = "group" AND ar.target_id = CAST(grp.id AS CHAR))
+                 WHERE ar.revoked_at IS NULL
+                 ORDER BY ar.is_active DESC, ar.id DESC LIMIT 120'
+            );
+            $logs = Database::fetchAll(
+                'SELECT l.*, u.full_name AS admin_name
+                 FROM access_change_logs l
+                 LEFT JOIN users u ON u.id = l.admin_user_id
+                 ORDER BY l.id DESC LIMIT 80'
+            );
+        } catch (Throwable) {
+        }
+
+        Response::success([
+            'policy' => $policy,
+            'features' => $features,
+            'plans' => $plans,
+            'roles' => $roles,
+            'groups' => $groups,
+            'rules' => $rules,
+            'logs' => $logs,
+        ]);
+    }
+
+    if ($route === 'admin/access/global-policy' && $method === 'PUT') {
+        $b = Security::readJsonBody();
+        $prev = AccessControlService::getGlobalPolicy();
+
+        $allowedModes = ['free_for_everyone', 'paid_for_everyone', 'mixed', 'custom', 'maintenance'];
+        $globalMode = in_array($b['global_mode'] ?? '', $allowedModes, true) ? $b['global_mode'] : 'paid_for_everyone';
+
+        $allowedScopes = ['everyone', 'selected_users', 'new_users', 'existing_users', 'active_subscribers', 'expired_subscribers', 'selected_roles', 'selected_groups'];
+        $scope = in_array($b['temp_free_scope'] ?? '', $allowedScopes, true) ? $b['temp_free_scope'] : 'everyone';
+
+        $tempFreeOn = !empty($b['temporary_free_mode']) ? 1 : 0;
+        if ($globalMode === 'free_for_everyone') {
+            $tempFreeOn = 1;
+            $scope = 'everyone';
+        } elseif ($globalMode === 'paid_for_everyone' || $globalMode === 'maintenance') {
+            $tempFreeOn = 0;
+        }
+
+        $window = AccessControlService::computeWindow(
+            $b['duration_preset'] ?? null,
+            isset($b['starts_at']) ? (string)$b['starts_at'] : null,
+            isset($b['expires_at']) ? (string)$b['expires_at'] : null
+        );
+        if (!empty($b['duration_preset']) && $b['duration_preset'] === 'lifetime') {
+            $window['expires_at'] = null;
+        }
+
+        $scopeCfg = is_array($b['scope_config'] ?? null) ? $b['scope_config'] : [];
+        $cleanScopeCfg = [
+            'new_user_window_days' => max(1, (int)($scopeCfg['new_user_window_days'] ?? 7)),
+            'daily_free_ai_cap' => max(0, (int)($scopeCfg['daily_free_ai_cap'] ?? 0)),
+            'selected_roles' => array_values(array_map('strval', (array)($scopeCfg['selected_roles'] ?? []))),
+            'selected_group_ids' => array_values(array_map('intval', (array)($scopeCfg['selected_group_ids'] ?? []))),
+            'selected_user_ids' => array_values(array_map('intval', (array)($scopeCfg['selected_user_ids'] ?? []))),
+        ];
+
+        $maintMsg = Security::sanitizeText((string)($b['maintenance_message'] ?? $prev['maintenance_message']), 480);
+        $autoRestore = array_key_exists('auto_restore_paid', $b) ? (!empty($b['auto_restore_paid']) ? 1 : 0) : 1;
+        $prevModeToSave = ($prev['global_mode'] !== 'free_for_everyone' && $prev['global_mode'] !== 'maintenance')
+            ? $prev['global_mode']
+            : ($prev['previous_mode'] ?: 'paid_for_everyone');
+
+        Database::execute(
+            'INSERT INTO access_policies
+             (policy_key, global_mode, temporary_free_mode, temp_free_scope, previous_mode, scope_config_json, maintenance_message, starts_at, expires_at, auto_restore_paid, updated_by_admin_id)
+             VALUES ("default", ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+             ON DUPLICATE KEY UPDATE
+               global_mode = VALUES(global_mode),
+               temporary_free_mode = VALUES(temporary_free_mode),
+               temp_free_scope = VALUES(temp_free_scope),
+               previous_mode = VALUES(previous_mode),
+               scope_config_json = VALUES(scope_config_json),
+               maintenance_message = VALUES(maintenance_message),
+               starts_at = VALUES(starts_at),
+               expires_at = VALUES(expires_at),
+               auto_restore_paid = VALUES(auto_restore_paid),
+               updated_by_admin_id = VALUES(updated_by_admin_id)',
+            [
+                $globalMode,
+                $tempFreeOn,
+                $scope,
+                $prevModeToSave,
+                json_encode($cleanScopeCfg, JSON_UNESCAPED_UNICODE),
+                $maintMsg,
+                $window['starts_at'],
+                $window['expires_at'],
+                $autoRestore,
+                (int)$admin['id'],
+            ]
+        );
+
+        Database::execute(
+            'UPDATE website_settings SET setting_value = ? WHERE setting_key = "maintenance_mode"',
+            [$globalMode === 'maintenance' ? '1' : '0']
+        );
+
+        AccessControlService::logAccessChange(
+            (int)$admin['id'],
+            'global_access_policy_updated',
+            'global_policy',
+            'default',
+            ['global_mode' => $prev['global_mode'], 'temporary_free_mode' => $prev['temporary_free_mode'], 'temp_free_scope' => $prev['temp_free_scope'], 'expires_at' => $prev['expires_at']],
+            ['global_mode' => $globalMode, 'temporary_free_mode' => $tempFreeOn, 'temp_free_scope' => $scope, 'expires_at' => $window['expires_at']],
+            Security::sanitizeText((string)($b['change_note'] ?? 'Updated via Admin Access Control Center'), 240)
+        );
+
+        Response::success(AccessControlService::getGlobalPolicy(), 'Global access policy updated.');
+    }
+
+    if ($route === 'admin/access/restore-paid' && $method === 'POST') {
+        $prev = AccessControlService::getGlobalPolicy();
+        $restoreMode = in_array($prev['previous_mode'], ['paid_for_everyone', 'mixed', 'custom'], true)
+            ? $prev['previous_mode']
+            : 'paid_for_everyone';
+
+        Database::execute(
+            'UPDATE access_policies SET global_mode = ?, temporary_free_mode = 0 WHERE policy_key = "default"',
+            [$restoreMode]
+        );
+        Database::execute('UPDATE website_settings SET setting_value = "0" WHERE setting_key = "maintenance_mode"');
+
+        AccessControlService::logAccessChange(
+            (int)$admin['id'],
+            'restore_paid_mode',
+            'global_policy',
+            'default',
+            ['global_mode' => $prev['global_mode'], 'temporary_free_mode' => $prev['temporary_free_mode']],
+            ['global_mode' => $restoreMode, 'temporary_free_mode' => 0],
+            'Manual rollback to preserved paid access policy.'
+        );
+
+        Response::success(AccessControlService::getGlobalPolicy(), "Restored access mode to {$restoreMode}.");
+    }
+
+    if ($route === 'admin/access/users' && $method === 'GET') {
+        $q = trim((string)($_GET['q'] ?? ''));
+        $params = [];
+        $where = '';
+        if ($q !== '') {
+            $like = '%' . $q . '%';
+            $where = 'WHERE (CAST(u.id AS CHAR) = ? OR u.full_name LIKE ? OR u.email LIKE ? OR u.phone_e164 LIKE ?)';
+            $params = [$q, $like, $like, $like];
+        }
+        $users = Database::fetchAll(
+            "SELECT u.id, u.uuid, u.full_name, u.email, u.phone_e164, u.account_status, u.created_at, u.last_login_at,
+                    r.slug AS role_slug,
+                    (SELECT p.name FROM subscriptions s INNER JOIN subscription_plans p ON p.id = s.plan_id
+                     WHERE s.user_id = u.id AND s.status = 'active' AND s.expires_at > NOW() ORDER BY s.expires_at DESC LIMIT 1) AS active_plan_name,
+                    (SELECT COUNT(*) FROM free_trial_records f WHERE f.user_id = u.id) AS trials_used,
+                    (SELECT COALESCE(SUM(credits_remaining), 0) FROM feature_entitlements fe WHERE fe.user_id = u.id) AS feature_credits
+             FROM users u
+             INNER JOIN user_roles r ON r.id = u.role_id
+             {$where}
+             ORDER BY u.id DESC LIMIT 50",
+            $params
+        );
+        Response::success($users);
+    }
+
+    if (preg_match('#^admin/access/users/(\d+)/preview$#', $route, $m) && $method === 'GET') {
+        $preview = AccessControlService::previewUserAccess((int)$m[1]);
+        if (empty($preview)) {
+            Response::error('User not found.', 404);
+        }
+        Response::success($preview);
+    }
+
+    if ($route === 'admin/access/rules' && $method === 'POST') {
+        $b = Security::readJsonBody();
+        $targetType = in_array($b['target_type'] ?? '', ['user', 'group', 'role', 'feature'], true) ? $b['target_type'] : '';
+        $targetId = Security::sanitizeText((string)($b['target_id'] ?? ''), 64);
+        $featureKey = Security::sanitizeText((string)($b['feature_key'] ?? '*'), 64) ?: '*';
+        $allowedModes = [
+            'free', 'paid', 'trial', 'lifetime_free', 'temp_free', 'disabled',
+            'free_for_everyone', 'paid_for_everyone', 'free_selected_users', 'paid_selected_users', 'custom',
+        ];
+        $accessMode = in_array($b['access_mode'] ?? '', $allowedModes, true) ? $b['access_mode'] : '';
+
+        if ($targetType === '' || $targetId === '' || $accessMode === '') {
+            Response::error('target_type, target_id, and access_mode are required.', 422);
+        }
+        if ($targetType === 'user') {
+            $uCheck = Database::fetchOne('SELECT id, role_id FROM users WHERE id = ? LIMIT 1', [(int)$targetId]);
+            if ($uCheck === null) {
+                Response::error('Target user not found.', 404);
+            }
+        }
+
+        $window = AccessControlService::computeWindow(
+            $b['duration_preset'] ?? null,
+            isset($b['starts_at']) ? (string)$b['starts_at'] : null,
+            isset($b['expires_at']) ? (string)$b['expires_at'] : null
+        );
+        $isLife = ($accessMode === 'lifetime_free' || ($b['duration_preset'] ?? '') === 'lifetime') ? 1 : 0;
+        $customPrice = (isset($b['custom_price_inr']) && $b['custom_price_inr'] !== '') ? max(0.0, (float)$b['custom_price_inr']) : null;
+        $discountPct = (isset($b['discount_percent']) && $b['discount_percent'] !== '') ? min(100.0, max(0.0, (float)$b['discount_percent'])) : null;
+        $reason = Security::sanitizeText((string)($b['reason'] ?? ''), 240);
+
+        $ruleId = Database::insert(
+            'INSERT INTO access_rules
+             (target_type, target_id, feature_key, access_mode, custom_price_inr, discount_percent, starts_at, expires_at, is_lifetime, is_active, reason, created_by_admin_id)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)',
+            [$targetType, $targetId, $featureKey, $accessMode, $customPrice, $discountPct, $window['starts_at'], $window['expires_at'], $isLife, $reason, (int)$admin['id']]
+        );
+
+        AccessControlService::logAccessChange((int)$admin['id'], 'access_rule_created', $targetType, $targetId, null, [
+            'rule_id' => $ruleId,
+            'feature_key' => $featureKey,
+            'access_mode' => $accessMode,
+            'expires_at' => $window['expires_at'],
+            'is_lifetime' => $isLife,
+            'custom_price_inr' => $customPrice,
+            'discount_percent' => $discountPct,
+        ], $reason);
+
+        Response::success(['id' => $ruleId], 'Access rule saved.');
+    }
+
+    if (preg_match('#^admin/access/rules/(\d+)/revoke$#', $route, $m) && $method === 'POST') {
+        $ruleId = (int)$m[1];
+        $prev = Database::fetchOne('SELECT * FROM access_rules WHERE id = ? LIMIT 1', [$ruleId]);
+        if ($prev === null) {
+            Response::error('Access rule not found.', 404);
+        }
+        Database::execute('UPDATE access_rules SET is_active = 0, revoked_at = NOW() WHERE id = ?', [$ruleId]);
+        AccessControlService::logAccessChange((int)$admin['id'], 'access_rule_revoked', $prev['target_type'], $prev['target_id'], $prev, ['is_active' => 0]);
+        Response::success(null, 'Access rule revoked.');
+    }
+
+    if ($route === 'admin/access/groups' && $method === 'POST') {
+        $b = Security::readJsonBody();
+        $name = Security::sanitizeText((string)($b['name'] ?? ''), 120);
+        $slug = strtolower(preg_replace('/[^a-z0-9]+/i', '_', trim((string)($b['slug'] ?? $name))) ?: '');
+        $desc = Security::sanitizeText((string)($b['description'] ?? ''), 240);
+        if ($name === '' || $slug === '') {
+            Response::error('Group name is required.', 422);
+        }
+        $gid = Database::insert(
+            'INSERT INTO user_groups (slug, name, description, is_active) VALUES (?, ?, ?, 1)
+             ON DUPLICATE KEY UPDATE name = VALUES(name), description = VALUES(description), is_active = 1',
+            [$slug, $name, $desc]
+        );
+        AccessControlService::logAccessChange((int)$admin['id'], 'user_group_saved', 'group', (string)$gid, null, ['slug' => $slug, 'name' => $name]);
+        Response::success(['id' => $gid, 'slug' => $slug], 'User group saved.');
+    }
+
+    if (preg_match('#^admin/access/groups/(\d+)/members$#', $route, $m) && $method === 'POST') {
+        $gid = (int)$m[1];
+        $b = Security::readJsonBody();
+        $action = ($b['action'] ?? 'add') === 'remove' ? 'remove' : 'add';
+        $uid = (int)($b['user_id'] ?? 0);
+        if ($uid <= 0) {
+            Response::error('Valid user_id is required.', 422);
+        }
+        if ($action === 'remove') {
+            Database::execute('DELETE FROM user_group_members WHERE group_id = ? AND user_id = ?', [$gid, $uid]);
+        } else {
+            Database::execute(
+                'INSERT IGNORE INTO user_group_members (group_id, user_id, added_by_admin_id) VALUES (?, ?, ?)',
+                [$gid, $uid, (int)$admin['id']]
+            );
+        }
+        AccessControlService::logAccessChange((int)$admin['id'], 'group_member_' . $action, 'group', (string)$gid, null, ['user_id' => $uid]);
+        Response::success(null, $action === 'remove' ? 'Member removed from group.' : 'Member added to group.');
+    }
+
+    if ($route === 'admin/access/grant-complimentary' && $method === 'POST') {
+        $b = Security::readJsonBody();
+        $userId = (int)($b['user_id'] ?? 0);
+        $grantType = ($b['grant_type'] ?? 'subscription') === 'credit' ? 'credit' : 'subscription';
+        $targetSlug = Security::sanitizeText((string)($b['target_slug'] ?? ''), 64);
+        $days = max(1, (int)($b['days'] ?? 30));
+        $credits = max(1, (int)($b['credits'] ?? 1));
+
+        if ($userId <= 0 || $targetSlug === '') {
+            Response::error('user_id and target_slug are required.', 422);
+        }
+
+        if ($grantType === 'subscription') {
+            $plan = Database::fetchOne('SELECT * FROM subscription_plans WHERE slug = ? LIMIT 1', [$targetSlug]);
+            if ($plan === null) {
+                Response::error('Plan not found.', 404);
+            }
+            Database::execute('UPDATE subscriptions SET status = "expired" WHERE user_id = ? AND status = "active"', [$userId]);
+            Database::insert(
+                'INSERT INTO subscriptions (user_id, plan_id, status, gateway, starts_at, expires_at)
+                 VALUES (?, ?, "active", "admin_grant", NOW(), DATE_ADD(NOW(), INTERVAL ? DAY))',
+                [$userId, (int)$plan['id'], $days]
+            );
+            AccessControlService::logAccessChange((int)$admin['id'], 'complimentary_subscription_granted', 'user', (string)$userId, null, ['plan' => $targetSlug, 'days' => $days]);
+            Response::success(null, "Complimentary {$plan['name']} granted for {$days} days.");
+        } else {
+            Database::insert(
+                'INSERT INTO feature_entitlements (user_id, feature_key, entitlement_type, credits_remaining)
+                 VALUES (?, ?, "single_credit", ?)',
+                [$userId, $targetSlug, $credits]
+            );
+            AccessControlService::logAccessChange((int)$admin['id'], 'complimentary_credits_granted', 'user', (string)$userId, null, ['feature' => $targetSlug, 'credits' => $credits]);
+            Response::success(null, "Granted {$credits} complimentary credit(s) for {$targetSlug}.");
+        }
     }
 
     return false;

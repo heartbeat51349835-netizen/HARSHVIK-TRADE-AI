@@ -16,7 +16,19 @@ function handle_billing_routes(string $method, string $route): bool
             unset($p['features_json']);
         }
         $features = Database::fetchAll('SELECT feature_key, name, description, first_use_free, single_use_price_inr, promo_price_inr, is_enabled FROM features_catalog WHERE is_enabled = 1 ORDER BY id ASC');
-        Response::success(['plans' => $plans, 'features' => $features]);
+        $policy = AccessControlService::getGlobalPolicy();
+        Response::success([
+            'plans' => $plans,
+            'features' => $features,
+            'access_policy' => [
+                'global_mode' => $policy['global_mode'],
+                'temporary_free_mode' => $policy['temporary_free_mode'],
+                'temp_free_scope' => $policy['temp_free_scope'],
+                'is_free_window_active' => $policy['is_free_window_active'],
+                'expires_at' => $policy['expires_at'],
+                'maintenance_message' => $policy['maintenance_message'],
+            ],
+        ]);
     }
 
     // Customer feature entitlement status check
@@ -37,6 +49,11 @@ function handle_billing_routes(string $method, string $route): bool
             Response::error('Administrators have unlimited free access and cannot be billed.', 400, 'ADMIN_FREE_ACCESS');
         }
 
+        $maint = AccessControlService::getMaintenanceState($user);
+        if ($maint['blocked']) {
+            Response::error($maint['message'], 503, 'MAINTENANCE_MODE');
+        }
+
         $body = Security::readJsonBody();
         $paymentType = $body['payment_type'] ?? '';
         $targetSlug = Security::sanitizeText($body['target_slug'] ?? '', 64);
@@ -46,15 +63,21 @@ function handle_billing_routes(string $method, string $route): bool
             if ($plan === null || (float)$plan['price_inr'] <= 0) {
                 Response::error('Invalid paid subscription plan selected.', 422, 'INVALID_PLAN');
             }
-            $amountInr = (float)$plan['price_inr'];
+            $baseAmount = (float)$plan['price_inr'];
         } elseif ($paymentType === 'feature_purchase') {
             $feature = Database::fetchOne('SELECT * FROM features_catalog WHERE feature_key = ? AND is_enabled = 1 LIMIT 1', [$targetSlug]);
             if ($feature === null) {
                 Response::error('Invalid feature selected.', 422, 'INVALID_FEATURE');
             }
-            $amountInr = (float)($feature['promo_price_inr'] ?? $feature['single_use_price_inr']);
+            $baseAmount = (float)($feature['promo_price_inr'] ?? $feature['single_use_price_inr']);
         } else {
             Response::error('Invalid payment_type.', 422, 'INVALID_PAYMENT_TYPE');
+        }
+
+        $priced = AccessControlService::resolveEffectiveCheckoutPrice($user, $paymentType, $targetSlug, $baseAmount);
+        $amountInr = $priced['amount_inr'];
+        if ($amountInr <= 0) {
+            Response::error('This item is currently free or ₹0 and does not require checkout.', 400, 'NO_PAYMENT_REQUIRED');
         }
 
         $receipt = 'HV_' . $user['id'] . '_' . time();

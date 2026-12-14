@@ -530,4 +530,126 @@ CREATE TABLE IF NOT EXISTS `contact_inquiries` (
   PRIMARY KEY (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+-- 29. OAuth Accounts (Google Sign-In External Identities)
+CREATE TABLE IF NOT EXISTS `oauth_accounts` (
+  `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `user_id` BIGINT UNSIGNED NOT NULL,
+  `provider` VARCHAR(32) NOT NULL DEFAULT 'google',
+  `provider_user_id` VARCHAR(128) NOT NULL,
+  `email` VARCHAR(191) NOT NULL,
+  `email_verified` TINYINT(1) NOT NULL DEFAULT 0,
+  `full_name` VARCHAR(120) NULL,
+  `avatar_url` VARCHAR(512) NULL,
+  `last_login_at` DATETIME NULL,
+  `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uniq_oauth_provider_uid` (`provider`, `provider_user_id`),
+  UNIQUE KEY `uniq_oauth_user_provider` (`user_id`, `provider`),
+  INDEX `idx_oauth_email` (`provider`, `email`),
+  CONSTRAINT `fk_oauth_user` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 30. Access Control, Temporary Free Mode & Rules
+CREATE TABLE IF NOT EXISTS `access_policies` (
+  `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `policy_key` VARCHAR(64) NOT NULL UNIQUE,
+  `global_mode` ENUM('free_for_everyone', 'paid_for_everyone', 'mixed', 'custom', 'maintenance') NOT NULL DEFAULT 'paid_for_everyone',
+  `temporary_free_mode` TINYINT(1) NOT NULL DEFAULT 0,
+  `temp_free_scope` ENUM(
+    'everyone',
+    'selected_users',
+    'new_users',
+    'existing_users',
+    'active_subscribers',
+    'expired_subscribers',
+    'selected_roles',
+    'selected_groups'
+  ) NOT NULL DEFAULT 'everyone',
+  `previous_mode` VARCHAR(32) NOT NULL DEFAULT 'paid_for_everyone',
+  `scope_config_json` JSON NULL,
+  `maintenance_message` VARCHAR(500) NULL,
+  `starts_at` DATETIME NULL,
+  `expires_at` DATETIME NULL,
+  `auto_restore_paid` TINYINT(1) NOT NULL DEFAULT 1,
+  `updated_by_admin_id` BIGINT UNSIGNED NULL,
+  `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `user_groups` (
+  `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `slug` VARCHAR(64) NOT NULL UNIQUE,
+  `name` VARCHAR(120) NOT NULL,
+  `description` VARCHAR(255) NULL,
+  `is_active` TINYINT(1) NOT NULL DEFAULT 1,
+  `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `user_group_members` (
+  `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `group_id` BIGINT UNSIGNED NOT NULL,
+  `user_id` BIGINT UNSIGNED NOT NULL,
+  `added_by_admin_id` BIGINT UNSIGNED NULL,
+  `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uniq_group_user` (`group_id`, `user_id`),
+  INDEX `idx_ugm_user` (`user_id`),
+  CONSTRAINT `fk_ugm_group` FOREIGN KEY (`group_id`) REFERENCES `user_groups` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `fk_ugm_user` FOREIGN KEY (`user_id`) REFERENCES `users` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `access_rules` (
+  `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `target_type` ENUM('user', 'group', 'role', 'feature') NOT NULL,
+  `target_id` VARCHAR(64) NOT NULL,
+  `feature_key` VARCHAR(64) NOT NULL DEFAULT '*',
+  `access_mode` ENUM(
+    'free',
+    'paid',
+    'trial',
+    'lifetime_free',
+    'temp_free',
+    'disabled',
+    'free_for_everyone',
+    'paid_for_everyone',
+    'free_selected_users',
+    'paid_selected_users',
+    'custom'
+  ) NOT NULL,
+  `custom_price_inr` DECIMAL(10, 2) NULL,
+  `discount_percent` DECIMAL(5, 2) NULL,
+  `starts_at` DATETIME NULL,
+  `expires_at` DATETIME NULL,
+  `is_lifetime` TINYINT(1) NOT NULL DEFAULT 0,
+  `is_active` TINYINT(1) NOT NULL DEFAULT 1,
+  `reason` VARCHAR(255) NULL,
+  `created_by_admin_id` BIGINT UNSIGNED NULL,
+  `revoked_at` DATETIME NULL,
+  `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  INDEX `idx_ar_lookup` (`target_type`, `target_id`, `feature_key`, `is_active`),
+  INDEX `idx_ar_window` (`starts_at`, `expires_at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `access_change_logs` (
+  `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `admin_user_id` BIGINT UNSIGNED NULL,
+  `action` VARCHAR(96) NOT NULL,
+  `scope_type` VARCHAR(32) NOT NULL,
+  `scope_id` VARCHAR(64) NULL,
+  `previous_value_json` JSON NULL,
+  `new_value_json` JSON NULL,
+  `note` VARCHAR(255) NULL,
+  `ip_address` VARCHAR(45) NULL,
+  `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  INDEX `idx_acl_created` (`created_at`),
+  INDEX `idx_acl_scope` (`scope_type`, `scope_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 SET FOREIGN_KEY_CHECKS = 1;

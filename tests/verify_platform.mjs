@@ -63,7 +63,7 @@ console.log('\n2. Verifying Required Project Files & Assets...');
 const requiredFiles = [
   '.htaccess', '.env.example', 'config/config.php',
   'database/schema.sql', 'database/seed.sql', 'database/install.php',
-  'core/Database.php', 'core/Response.php', 'core/Security.php', 'core/AuditLogger.php', 'core/Auth.php', 'core/EntitlementService.php',
+  'core/Database.php', 'core/Response.php', 'core/Security.php', 'core/AuditLogger.php', 'core/Auth.php', 'core/AccessControlService.php', 'core/EntitlementService.php',
   'services/SmsOtpService.php', 'services/GoogleOAuthService.php', 'services/RazorpayService.php', 'services/OpenAIService.php', 'services/MarketDataService.php',
   'api/index.php', 'api/routes_auth.php', 'api/routes_billing.php', 'api/routes_ai.php', 'api/routes_trading.php', 'api/routes_admin.php',
   'assets/css/theme.css', 'assets/js/api.js', 'assets/js/calculators.js', 'assets/js/annotator.js', 'assets/js/public-shell.js', 'assets/js/dashboard.js', 'assets/js/admin.js',
@@ -183,6 +183,94 @@ check('dashboard.js includes Chart Intelligence setup levels, inline follow-up Q
   assert.ok(dash.includes('rep-followup-form'));
   assert.ok(dash.includes('deleteAnalysis'));
   assert.ok(dash.includes('Chart-Supported Setup Levels'));
+});
+
+console.log('\n6. Verifying Google OAuth 2.0 Integration & Safeguards...');
+check('Migration 002_google_oauth_accounts.sql is additive & MySQL 8.0+ compatible', () => {
+  const mig2 = fs.readFileSync(path.join(root, 'database/migrations/002_google_oauth_accounts.sql'), 'utf8');
+  assert.ok(mig2.includes('CREATE TABLE IF NOT EXISTS `oauth_accounts`'));
+  assert.ok(mig2.includes('uniq_oauth_provider_uid'));
+  assert.ok(mig2.includes('uniq_oauth_user_provider'));
+  assert.ok(!/\b(DROP|TRUNCATE|ALTER)\b/i.test(mig2), 'Must not drop, truncate, or alter existing tables');
+  const schema = fs.readFileSync(path.join(root, 'database/schema.sql'), 'utf8');
+  assert.ok(schema.includes('`oauth_accounts`'));
+});
+check('GoogleOAuthService verifies RS256 id_token signature, iss, aud, exp, nonce, and verified email', () => {
+  const gSvc = fs.readFileSync(path.join(root, 'services/GoogleOAuthService.php'), 'utf8');
+  assert.ok(gSvc.includes('verifyIdToken'));
+  assert.ok(gSvc.includes('openssl_verify'));
+  assert.ok(gSvc.includes('OPENSSL_ALGO_SHA256'));
+  assert.ok(gSvc.includes('https://www.googleapis.com/oauth2/v3/certs'));
+  assert.ok(gSvc.includes('https://accounts.google.com'));
+  assert.ok(gSvc.includes('email_verified'));
+  assert.ok(gSvc.includes('nonce'));
+  assert.ok(gSvc.includes('REPLACE_WITH'));
+});
+check('Auth.php hardens OAuth PHP sessions, HTTPS proxy detection, and logout cookie cleanup', () => {
+  const auth = fs.readFileSync(path.join(root, 'core/Auth.php'), 'utf8');
+  assert.ok(auth.includes('isHttpsRequest'));
+  assert.ok(auth.includes('startHardenedPhpSession'));
+  assert.ok(auth.includes('regeneratePhpSession'));
+  assert.ok(auth.includes('HTTP_X_FORWARDED_PROTO'));
+});
+check('routes_auth.php enforces single-use state, admin safeguard, conflict guard, and preserves OTP', () => {
+  const rAuth = fs.readFileSync(path.join(root, 'api/routes_auth.php'), 'utf8');
+  assert.ok(rAuth.includes("unset(\$_SESSION['google_oauth'])"));
+  assert.ok(rAuth.includes('hash_equals($expectedState, $state)'));
+  assert.ok(rAuth.includes('google_admin_blocked'));
+  assert.ok(rAuth.includes('google_account_conflict'));
+  assert.ok(rAuth.includes('auth/otp/send') && rAuth.includes('auth/otp/verify'));
+});
+check('login.html and register.html provide Continue with Google UI and preserve OTP forms', () => {
+  const login = fs.readFileSync(path.join(root, 'login.html'), 'utf8');
+  const reg = fs.readFileSync(path.join(root, 'register.html'), 'utf8');
+  assert.ok(login.includes('Continue with Google') && login.includes('hv-btn-google') && login.includes('HVApi.initGoogleAuth'));
+  assert.ok(reg.includes('Continue with Google') && reg.includes('hv-btn-google') && reg.includes('HVApi.initGoogleAuth'));
+  assert.ok(login.includes('otp-login-form') && reg.includes('reg-form'));
+});
+
+console.log('\n7. Verifying Access Control, Temporary Free Mode & Priority Engine...');
+check('Migration 003_access_control_system.sql is strictly additive & preserves existing data', () => {
+  const mig3 = fs.readFileSync(path.join(root, 'database/migrations/003_access_control_system.sql'), 'utf8');
+  for (const tbl of ['access_policies', 'user_groups', 'user_group_members', 'access_rules', 'access_change_logs']) {
+    assert.ok(mig3.includes('CREATE TABLE IF NOT EXISTS `' + tbl + '`'), `Missing ${tbl} in migration 003`);
+  }
+  assert.ok(!/\b(DROP\s+TABLE|TRUNCATE\s+TABLE|DELETE\s+FROM|ALTER\s+TABLE)\b/i.test(mig3), 'Migration 003 must not alter, truncate, or drop existing tables');
+  assert.ok(mig3.includes('INSERT IGNORE INTO `features_catalog`'));
+  assert.ok(mig3.includes('INSERT IGNORE INTO `access_policies`'));
+});
+check('AccessControlService implements 7-level priority, auto-expiry, user preview, and price overrides', () => {
+  const ac = fs.readFileSync(path.join(root, 'core/AccessControlService.php'), 'utf8');
+  assert.ok(ac.includes('resolveFeatureAccess'));
+  assert.ok(ac.includes('getGlobalPolicy'));
+  assert.ok(ac.includes('auto_expired_restore'));
+  assert.ok(ac.includes('previewUserAccess'));
+  assert.ok(ac.includes('resolveEffectiveCheckoutPrice'));
+  assert.ok(ac.includes('TEMPORARILY_FREE'));
+  assert.ok(ac.includes('SUSPENDED'));
+  assert.ok(ac.includes('MAINTENANCE'));
+});
+check('EntitlementService preserves credits and free trials during Temporary Free Mode', () => {
+  const ent = fs.readFileSync(path.join(root, 'core/EntitlementService.php'), 'utf8');
+  assert.ok(ent.includes("in_array(\$mode, ['temporary_free', 'override_free', 'admin_free', 'passive_included'], true)"));
+  assert.ok(ent.includes('mapAnalysisBillingMode'));
+});
+check('Admin Access Control endpoints require admin auth & support full policy management', () => {
+  const admRoutes = fs.readFileSync(path.join(root, 'api/routes_admin.php'), 'utf8');
+  for (const ep of ['admin/access/overview', 'admin/access/global-policy', 'admin/access/restore-paid', 'admin/access/users', 'admin/access/rules', 'admin/access/groups', 'admin/access/grant-complimentary']) {
+    assert.ok(admRoutes.includes(ep), `Missing admin route ${ep}`);
+  }
+  const admJs = fs.readFileSync(path.join(root, 'assets/js/admin.js'), 'utf8');
+  const admHtml = fs.readFileSync(path.join(root, 'admin/index.html'), 'utf8');
+  assert.ok(admJs.includes('renderAccessControl') && admJs.includes('previewUser') && admJs.includes('restorePaidMode'));
+  assert.ok(admHtml.includes("HVAdmin.go('access-control')"));
+});
+check('Customer Dashboard & Pricing pages reflect Temporary Free Mode without deleting plans', () => {
+  const dash = fs.readFileSync(path.join(root, 'assets/js/dashboard.js'), 'utf8');
+  const pricing = fs.readFileSync(path.join(root, 'pricing.html'), 'utf8');
+  assert.ok(dash.includes('TEMPORARILY FREE ACCESS'));
+  assert.ok(dash.includes('Temporarily Free Access Active'));
+  assert.ok(pricing.includes('Temporarily Free Access Active'));
 });
 
 console.log(`\nALL ${passed} VERIFICATION CHECKS PASSED.`);

@@ -1,6 +1,6 @@
 <?php
 /**
- * HARSHVIK AI - Auth REST API Routes
+ * HARSHVIK GROUP - Auth REST API Routes
  */
 
 declare(strict_types=1);
@@ -21,6 +21,7 @@ function handle_auth_routes(string $method, string $route): bool
              ORDER BY s.expires_at DESC LIMIT 1',
             [(int)$user['id']]
         );
+        $policy = AccessControlService::getGlobalPolicy();
         Response::success([
             'authenticated' => true,
             'user' => $user,
@@ -28,6 +29,13 @@ function handle_auth_routes(string $method, string $route): bool
             'active_subscription' => $sub,
             'feature_statuses' => $features,
             'is_admin' => Auth::isAdmin($user),
+            'access_policy' => [
+                'global_mode' => $policy['global_mode'],
+                'temporary_free_mode' => $policy['temporary_free_mode'],
+                'is_free_window_active' => $policy['is_free_window_active'],
+                'expires_at' => $policy['expires_at'],
+                'maintenance_message' => $policy['maintenance_message'],
+            ],
         ]);
     }
 
@@ -124,68 +132,195 @@ function handle_auth_routes(string $method, string $route): bool
                 'GOOGLE_NOT_CONFIGURED'
             );
         }
-        if (session_status() !== PHP_SESSION_ACTIVE) {
-            session_start();
-        }
-        $state = bin2hex(random_bytes(16));
-        $_SESSION['google_oauth_state'] = $state;
-        Response::success(['url' => GoogleOAuthService::getAuthorizationUrl($state)]);
+        Auth::startHardenedPhpSession();
+        $mode = (($_GET['mode'] ?? 'login') === 'register') ? 'register' : 'login';
+        $fingerprint = Security::sanitizeText((string)($_GET['fp'] ?? ''), 128);
+        $state = bin2hex(random_bytes(24));
+        $nonce = bin2hex(random_bytes(24));
+
+        $_SESSION['google_oauth'] = [
+            'state' => $state,
+            'nonce' => $nonce,
+            'expires_at' => time() + 600,
+            'mode' => $mode,
+            'fp' => $fingerprint,
+        ];
+        Response::success(['url' => GoogleOAuthService::getAuthorizationUrl($state, $nonce)]);
     }
 
     // --- Google OAuth Callback ---
     if ($route === 'auth/google/callback' && $method === 'GET') {
-        if (!GoogleOAuthService::isConfigured()) {
-            header('Location: /login.html?error=google_not_configured');
+        Auth::startHardenedPhpSession();
+        $oauthMeta = is_array($_SESSION['google_oauth'] ?? null) ? $_SESSION['google_oauth'] : [];
+        $returnPage = (($oauthMeta['mode'] ?? 'login') === 'register') ? 'register.html' : 'login.html';
+
+        $redirectErr = static function (string $code) use ($returnPage): void {
+            header('Location: /' . $returnPage . '?error=' . rawurlencode($code));
             exit;
+        };
+
+        if (!GoogleOAuthService::isConfigured()) {
+            $redirectErr('google_not_configured');
         }
-        if (session_status() !== PHP_SESSION_ACTIVE) {
-            session_start();
+
+        // Handle user cancellation or upstream provider error before validating code
+        if (isset($_GET['error']) && $_GET['error'] !== '') {
+            unset($_SESSION['google_oauth']);
+            $errParam = (string)$_GET['error'];
+            AuditLogger::log(null, 'anonymous', 'google_oauth_cancelled', 'oauth', $errParam);
+            $redirectErr($errParam === 'access_denied' ? 'google_cancelled' : 'google_auth_failed');
         }
+
         $state = (string)($_GET['state'] ?? '');
         $code = (string)($_GET['code'] ?? '');
-        if ($code === '' || empty($_SESSION['google_oauth_state']) || !hash_equals($_SESSION['google_oauth_state'], $state)) {
-            header('Location: /login.html?error=google_state_invalid');
-            exit;
+        $expectedState = (string)($oauthMeta['state'] ?? '');
+        $expectedNonce = (string)($oauthMeta['nonce'] ?? '');
+        $expiresAt = (int)($oauthMeta['expires_at'] ?? 0);
+        $fingerprint = Security::sanitizeText((string)($oauthMeta['fp'] ?? ''), 128);
+
+        // Consume single-use OAuth state immediately to prevent replay
+        unset($_SESSION['google_oauth']);
+
+        if ($code === '' || $expectedState === '' || $state === '' || !hash_equals($expectedState, $state) || $expiresAt < time()) {
+            AuditLogger::log(null, 'anonymous', 'google_oauth_state_invalid');
+            $redirectErr('google_state_invalid');
         }
-        unset($_SESSION['google_oauth_state']);
 
-        $profile = GoogleOAuthService::exchangeCodeForProfile($code);
+        try {
+            $profile = GoogleOAuthService::exchangeCodeForProfile($code, $expectedNonce);
+        } catch (GoogleOAuthException $e) {
+            AuditLogger::log(null, 'anonymous', 'google_oauth_exchange_failed', 'oauth', $e->getErrorCode());
+            $redirectErr($e->getErrorCode());
+        }
 
-        // Prevent duplicate accounts: match by google_sub OR verified email
-        $user = Database::fetchOne(
-            'SELECT * FROM users WHERE google_sub = ? OR email = ? LIMIT 1',
-            [$profile['sub'], $profile['email']]
-        );
+        $userId = null;
 
-        if ($user === null) {
-            $userId = Database::insert(
-                'INSERT INTO users (uuid, role_id, full_name, email, email_verified_at, google_sub, avatar_url, signup_ip)
-                 VALUES (?, 3, ?, ?, NOW(), ?, ?, ?)',
-                [
-                    Security::uuidv4(),
-                    $profile['name'],
-                    $profile['email'],
-                    $profile['sub'],
-                    $profile['picture'],
-                    Security::getClientIp(),
-                ]
+        try {
+            // 1. Primary lookup: existing linked identity in oauth_accounts
+            $linked = Database::fetchOne(
+                'SELECT oa.id AS oauth_id, u.id AS user_id, u.role_id, u.account_status
+                 FROM oauth_accounts oa
+                 INNER JOIN users u ON u.id = oa.user_id
+                 WHERE oa.provider = "google" AND oa.provider_user_id = ?
+                 LIMIT 1',
+                [$profile['sub']]
             );
-            AuditLogger::log($userId, 'customer', 'customer_registered_google', 'user', (string)$userId);
-        } else {
-            if ($user['account_status'] !== 'active') {
-                header('Location: /login.html?error=account_inactive');
-                exit;
+
+            if ($linked !== null) {
+                if (in_array((int)$linked['role_id'], [1, 2], true)) {
+                    $redirectErr('google_admin_blocked');
+                }
+                if ($linked['account_status'] !== 'active') {
+                    $redirectErr('account_inactive');
+                }
+                $userId = (int)$linked['user_id'];
+                Database::execute(
+                    'UPDATE oauth_accounts SET email = ?, email_verified = 1, full_name = ?, avatar_url = ?, last_login_at = NOW() WHERE id = ?',
+                    [$profile['email'], $profile['name'], $profile['picture'], (int)$linked['oauth_id']]
+                );
+                Database::execute(
+                    'UPDATE users SET email_verified_at = COALESCE(email_verified_at, NOW()), avatar_url = COALESCE(avatar_url, ?) WHERE id = ?',
+                    [$profile['picture'], $userId]
+                );
+                AuditLogger::log($userId, 'customer', 'customer_login_google');
+            } else {
+                // 2. Fallback lookup: legacy users.google_sub -> backfill oauth_accounts
+                $legacyUser = Database::fetchOne('SELECT * FROM users WHERE google_sub = ? LIMIT 1', [$profile['sub']]);
+                if ($legacyUser !== null) {
+                    if (in_array((int)$legacyUser['role_id'], [1, 2], true)) {
+                        $redirectErr('google_admin_blocked');
+                    }
+                    if ($legacyUser['account_status'] !== 'active') {
+                        $redirectErr('account_inactive');
+                    }
+                    $userId = (int)$legacyUser['id'];
+                    Database::execute(
+                        'INSERT INTO oauth_accounts (user_id, provider, provider_user_id, email, email_verified, full_name, avatar_url, last_login_at)
+                         VALUES (?, "google", ?, ?, 1, ?, ?, NOW())
+                         ON DUPLICATE KEY UPDATE email = VALUES(email), full_name = VALUES(full_name), avatar_url = VALUES(avatar_url), last_login_at = NOW()',
+                        [$userId, $profile['sub'], $profile['email'], $profile['name'], $profile['picture']]
+                    );
+                    Database::execute(
+                        'UPDATE users SET email_verified_at = COALESCE(email_verified_at, NOW()), avatar_url = COALESCE(avatar_url, ?) WHERE id = ?',
+                        [$profile['picture'], $userId]
+                    );
+                    AuditLogger::log($userId, 'customer', 'customer_login_google');
+                } else {
+                    // 3. Verified-email conflict/linking lookup
+                    $existing = Database::fetchOne('SELECT * FROM users WHERE email = ? LIMIT 1', [$profile['email']]);
+                    if ($existing !== null) {
+                        if (in_array((int)$existing['role_id'], [1, 2], true)) {
+                            AuditLogger::log((int)$existing['id'], 'anonymous', 'google_admin_link_blocked');
+                            $redirectErr('google_admin_blocked');
+                        }
+                        if ($existing['account_status'] !== 'active') {
+                            $redirectErr('account_inactive');
+                        }
+                        $existingOauth = Database::fetchOne(
+                            'SELECT provider_user_id FROM oauth_accounts WHERE user_id = ? AND provider = "google" LIMIT 1',
+                            [(int)$existing['id']]
+                        );
+                        if (($existingOauth !== null && $existingOauth['provider_user_id'] !== $profile['sub'])
+                            || (!empty($existing['google_sub']) && $existing['google_sub'] !== $profile['sub'])) {
+                            AuditLogger::log((int)$existing['id'], 'customer', 'google_account_conflict');
+                            $redirectErr('google_account_conflict');
+                        }
+                        if (!empty($existing['password_hash']) && empty($existing['email_verified_at'])) {
+                            AuditLogger::log((int)$existing['id'], 'customer', 'google_unverified_target_blocked');
+                            $redirectErr('google_account_conflict');
+                        }
+
+                        $userId = (int)$existing['id'];
+                        Database::execute(
+                            'INSERT INTO oauth_accounts (user_id, provider, provider_user_id, email, email_verified, full_name, avatar_url, last_login_at)
+                             VALUES (?, "google", ?, ?, 1, ?, ?, NOW())',
+                            [$userId, $profile['sub'], $profile['email'], $profile['name'], $profile['picture']]
+                        );
+                        Database::execute(
+                            'UPDATE users SET google_sub = COALESCE(google_sub, ?), email_verified_at = COALESCE(email_verified_at, NOW()), avatar_url = COALESCE(avatar_url, ?) WHERE id = ?',
+                            [$profile['sub'], $profile['picture'], $userId]
+                        );
+                        AuditLogger::log($userId, 'customer', 'customer_linked_google', 'user', (string)$userId);
+                    } else {
+                        // 4. Create new customer account + oauth_accounts record atomically
+                        $pdo = Database::pdo();
+                        $pdo->beginTransaction();
+                        try {
+                            $userId = Database::insert(
+                                'INSERT INTO users (uuid, role_id, full_name, email, email_verified_at, google_sub, avatar_url, device_fingerprint_hash, signup_ip)
+                                 VALUES (?, 3, ?, ?, NOW(), ?, ?, ?, ?)',
+                                [
+                                    Security::uuidv4(),
+                                    $profile['name'],
+                                    $profile['email'],
+                                    $profile['sub'],
+                                    $profile['picture'],
+                                    $fingerprint !== '' ? $fingerprint : null,
+                                    Security::getClientIp(),
+                                ]
+                            );
+                            Database::execute(
+                                'INSERT INTO oauth_accounts (user_id, provider, provider_user_id, email, email_verified, full_name, avatar_url, last_login_at)
+                                 VALUES (?, "google", ?, ?, 1, ?, ?, NOW())',
+                                [$userId, $profile['sub'], $profile['email'], $profile['name'], $profile['picture']]
+                            );
+                            $pdo->commit();
+                        } catch (Throwable $txErr) {
+                            if ($pdo->inTransaction()) {
+                                $pdo->rollBack();
+                            }
+                            throw $txErr;
+                        }
+                        AuditLogger::log($userId, 'customer', 'customer_registered_google', 'user', (string)$userId);
+                    }
+                }
             }
-            $userId = (int)$user['id'];
-            // Link google_sub securely if account existed by verified email
-            Database::execute(
-                'UPDATE users SET google_sub = COALESCE(google_sub, ?), email_verified_at = COALESCE(email_verified_at, NOW()),
-                 avatar_url = COALESCE(avatar_url, ?) WHERE id = ?',
-                [$profile['sub'], $profile['picture'], $userId]
-            );
-            AuditLogger::log($userId, 'customer', 'customer_login_google');
+        } catch (Throwable $dbErr) {
+            error_log('[HARSHVIK OAuth] Database resolution error: ' . $dbErr->getMessage());
+            $redirectErr('google_server_error');
         }
 
+        Auth::regeneratePhpSession();
         Auth::createSession($userId, 'google_oauth');
         header('Location: /dashboard/');
         exit;

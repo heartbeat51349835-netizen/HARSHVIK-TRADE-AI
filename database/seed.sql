@@ -47,7 +47,13 @@ INSERT INTO `features_catalog` (`feature_key`, `name`, `description`, `first_use
 ('market_scanner', 'Market Scanner', 'Filter instruments by structure, liquidity sweeps, OB proximity & FVG', 1, 59.00, NULL, 25, 300, 'pro', 1),
 ('risk_calculator', 'Premium Trading Calculators', 'Position size, pip, margin, drawdown & compounding suite', 1, 19.00, NULL, 100, 1000, 'starter', 1),
 ('trading_journal', 'Trading Journal & Analytics', 'Log trades, attach screenshots & track win rate, R:R and drawdown', 1, 49.00, NULL, 50, 1000, 'pro', 1),
-('watchlist_alerts', 'Watchlist & Alerts', 'Custom instrument watchlist with configurable price & structure alerts', 1, 39.00, NULL, 30, 500, 'pro', 1)
+('watchlist_alerts', 'Watchlist & Alerts', 'Custom instrument watchlist with configurable price & structure alerts', 1, 39.00, NULL, 30, 500, 'pro', 1),
+('trading_signals', 'Trading Signals', 'Curated Telegram and institutional trading signal feed', 1, 49.00, NULL, 50, 500, 'pro', 1),
+('analysis_history', 'Analysis History', 'Saved chart analysis archive, bookmarks, and re-inspection', 1, 19.00, NULL, 100, 1000, 'starter', 1),
+('market_intelligence', 'Market Intelligence', 'Live market quotes and economic calendar feeds', 1, 39.00, NULL, 50, 500, 'pro', 1),
+('technical_indicators', 'Technical Indicators', 'SMC/ICT overlays, structure rules, and indicator guides', 1, 29.00, NULL, 50, 500, 'starter', 1),
+('trading_education', 'Trading Education', 'Rule-based SMC/ICT educational playbooks and reference guides', 1, 29.00, NULL, 100, 1000, 'starter', 1),
+('user_dashboard', 'User Dashboard', 'Core customer workspace and analytics summary access', 1, 0.00, NULL, NULL, NULL, NULL, 1)
 ON DUPLICATE KEY UPDATE `name` = VALUES(`name`), `single_use_price_inr` = VALUES(`single_use_price_inr`);
 
 -- 5. Trading Concepts (Every SMC, ICT, Price Action & Technical Concept with independent ON/OFF)
@@ -152,3 +158,7 @@ INSERT INTO `website_settings` (`setting_key`, `setting_value`, `setting_group`)
 ('sms_otp_provider', 'not_configured', 'integrations'),
 ('risk_disclaimer_banner', 'Trading stocks, forex, commodities, indices, and cryptocurrencies carries high risk. HARSHVIK AI provides rule-based educational structural analysis only and never guarantees profits or provides SEBI-registered investment advice.', 'compliance')
 ON DUPLICATE KEY UPDATE `setting_value` = VALUES(`setting_value`);
+
+-- 10. Default Global Access Policy (Reversible Paid Mode by Default)
+INSERT IGNORE INTO `access_policies` (`policy_key`, `global_mode`, `temporary_free_mode`, `temp_free_scope`, `previous_mode`, `maintenance_message`, `auto_restore_paid`)
+VALUES ('default', 'paid_for_everyone', 0, 'everyone', 'paid_for_everyone', 'HARSHVIK GROUP is undergoing scheduled maintenance. Please check back shortly.', 1);

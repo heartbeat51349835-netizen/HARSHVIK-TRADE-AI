@@ -1,6 +1,6 @@
 <?php
 /**
- * HARSHVIK AI - Authentication, Session & Role-Based Access Control (RBAC)
+ * HARSHVIK GROUP - Authentication, Session & Role-Based Access Control (RBAC)
  * Roles: super_admin (1), admin (2), customer (3)
  * Customers can NEVER elevate or alter their own role.
  */
@@ -10,6 +10,37 @@ declare(strict_types=1);
 class Auth
 {
     private const COOKIE_NAME = 'hv_session';
+
+    public static function isHttpsRequest(): bool
+    {
+        $https = strtolower((string)($_SERVER['HTTPS'] ?? ''));
+        $fwdProto = strtolower((string)($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? ''));
+        return ($https !== '' && $https !== 'off')
+            || (($_SERVER['SERVER_PORT'] ?? '') === '443')
+            || $fwdProto === 'https';
+    }
+
+    public static function startHardenedPhpSession(): void
+    {
+        if (session_status() === PHP_SESSION_ACTIVE) {
+            return;
+        }
+        session_set_cookie_params([
+            'lifetime' => 0,
+            'path' => '/',
+            'secure' => self::isHttpsRequest(),
+            'httponly' => true,
+            'samesite' => 'Lax',
+        ]);
+        session_start();
+    }
+
+    public static function regeneratePhpSession(): void
+    {
+        if (session_status() === PHP_SESSION_ACTIVE) {
+            @session_regenerate_id(true);
+        }
+    }
 
     public static function createSession(int $userId, string $provider): array
     {
@@ -40,7 +71,7 @@ class Auth
             [Security::getClientIp(), $userId]
         );
 
-        $isHttps = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') || (($_SERVER['SERVER_PORT'] ?? '') === '443');
+        $isHttps = self::isHttpsRequest();
         setcookie(self::COOKIE_NAME, $rawToken, [
             'expires' => time() + $lifetime,
             'path' => '/',
@@ -135,6 +166,7 @@ class Auth
         setcookie(self::COOKIE_NAME, '', [
             'expires' => time() - 3600,
             'path' => '/',
+            'secure' => self::isHttpsRequest(),
             'httponly' => true,
             'samesite' => 'Lax',
         ]);

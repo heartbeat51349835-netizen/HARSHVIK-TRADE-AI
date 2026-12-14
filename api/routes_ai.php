@@ -15,10 +15,7 @@ function handle_ai_routes(string $method, string $route): bool
         $userId = (int)$user['id'];
         Security::enforceRateLimit('ai_chart_' . $userId, 20, 3600);
 
-        $entitlement = EntitlementService::evaluateFeatureAccess($user, 'ai_chart_analysis');
-        if (!$entitlement['allowed']) {
-            Response::error($entitlement['banner'], 402, 'PAYMENT_REQUIRED', $entitlement);
-        }
+        $entitlement = AccessControlService::enforce($user, 'ai_chart_analysis');
 
         if (!isset($_FILES['chart_image'])) {
             Response::error('Please upload a chart screenshot (PNG, JPG, JPEG, or WEBP).', 422, 'MISSING_IMAGE');
@@ -72,7 +69,7 @@ function handle_ai_routes(string $method, string $route): bool
                 $aiResult['tokens_input'],
                 $aiResult['tokens_output'],
                 $aiResult['cost_usd'],
-                $entitlement['billing_mode'],
+                EntitlementService::mapAnalysisBillingMode((string)$entitlement['billing_mode']),
                 $isTest ? 1 : 0,
             ]
         );
@@ -112,10 +109,7 @@ function handle_ai_routes(string $method, string $route): bool
         Auth::verifyCsrf($user);
         $userId = (int)$user['id'];
 
-        $entitlement = EntitlementService::evaluateFeatureAccess($user, 'multi_timeframe_analysis');
-        if (!$entitlement['allowed']) {
-            Response::error($entitlement['banner'], 402, 'PAYMENT_REQUIRED', $entitlement);
-        }
+        $entitlement = AccessControlService::enforce($user, 'multi_timeframe_analysis');
 
         $market = Security::sanitizeText($_POST['market_code'] ?? 'FOREX', 32);
         $instrument = Security::sanitizeText($_POST['instrument'] ?? 'EURUSD', 64);
@@ -173,7 +167,7 @@ function handle_ai_routes(string $method, string $route): bool
                 $mtf['tokens_input'],
                 $mtf['tokens_output'],
                 $mtf['cost_usd'],
-                $entitlement['billing_mode'],
+                EntitlementService::mapAnalysisBillingMode((string)$entitlement['billing_mode']),
                 $isTest ? 1 : 0,
             ]
         );
@@ -202,6 +196,7 @@ function handle_ai_routes(string $method, string $route): bool
     // --- Analysis History & Detail ---
     if ($route === 'ai/analyses' && $method === 'GET') {
         $user = Auth::requireUser();
+        AccessControlService::enforce($user, 'analysis_history');
         $rows = Database::fetchAll(
             'SELECT a.id, a.uuid, a.analysis_type, a.market_code, a.instrument, a.timeframe, a.status,
                     a.market_bias, a.billing_mode, a.is_bookmarked, a.primary_image_id, a.created_at,
@@ -224,6 +219,7 @@ function handle_ai_routes(string $method, string $route): bool
 
     if (preg_match('#^ai/analyses/([a-f0-9\-]{36})$#i', $route, $m) && $method === 'GET') {
         $user = Auth::requireUser();
+        AccessControlService::enforce($user, 'analysis_history');
         $row = Database::fetchOne(
             'SELECT a.id, a.uuid, a.analysis_type, a.market_code, a.instrument, a.timeframe, a.status,
                     a.market_bias, a.billing_mode, a.is_bookmarked, a.primary_image_id, a.created_at,
@@ -371,10 +367,12 @@ function handle_ai_routes(string $method, string $route): bool
             Response::error('Message cannot be empty.', 422, 'EMPTY_MESSAGE');
         }
 
-        // First-time free check on new thread or message
         $entitlement = EntitlementService::evaluateFeatureAccess($user, 'ai_trading_assistant');
+        if (in_array($entitlement['status'] ?? '', ['MAINTENANCE', 'SUSPENDED', 'DISABLED', 'LOCKED'], true)) {
+            AccessControlService::enforce($user, 'ai_trading_assistant');
+        }
         if (!$entitlement['allowed'] && $threadUuid === '') {
-            Response::error($entitlement['banner'], 402, 'PAYMENT_REQUIRED', $entitlement);
+            AccessControlService::enforce($user, 'ai_trading_assistant');
         }
 
         $thread = null;
@@ -392,7 +390,7 @@ function handle_ai_routes(string $method, string $route): bool
 
         if ($thread === null) {
             if (!$entitlement['allowed']) {
-                Response::error($entitlement['banner'], 402, 'PAYMENT_REQUIRED', $entitlement);
+                AccessControlService::enforce($user, 'ai_trading_assistant');
             }
             $threadUuid = Security::uuidv4();
             $title = mb_substr($message, 0, 60);

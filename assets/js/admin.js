@@ -3,7 +3,7 @@
  */
 
 const HVAdmin = {
-  state: { user: null, currentView: 'overview' },
+  state: { user: null, currentView: 'overview', acTab: 'global', acOverview: null, acSelectedUserId: null },
 
   async init() {
     try {
@@ -48,6 +48,7 @@ const HVAdmin = {
       concepts: () => this.renderConcepts(),
       markets: () => this.renderMarkets(),
       prompts: () => this.renderPrompts(),
+      'access-control': () => this.renderAccessControl(),
       users: () => this.renderUsers(),
       monetization: () => this.renderMonetization(),
       payments: () => this.renderPayments(),
@@ -81,12 +82,26 @@ const HVAdmin = {
         <div class="hv-card hv-card-compact"><div class="hv-micro-label">Verified Revenue</div><div class="hv-metric-value" style="color:var(--bullish);">₹${d.total_revenue_inr}</div><div style="font-size:11px; color:var(--text-muted);">OpenAI Cost: $${d.total_api_cost_usd}</div></div>
       </div>
 
-      <div class="hv-card">
+      <div class="hv-card" style="margin-bottom:18px;">
         <h3 style="margin:0 0 12px;">External Integration Readiness</h3>
         <div style="display:flex; gap:10px; flex-wrap:wrap;">
           <span class="hv-badge ${d.openai_configured ? 'hv-badge-bullish' : 'hv-badge-bearish'}">OpenAI Vision: ${d.openai_configured ? 'CONFIGURED' : 'MISSING KEY'}</span>
           <span class="hv-badge ${d.razorpay_configured ? 'hv-badge-bullish' : 'hv-badge-warning'}">Razorpay: ${d.razorpay_configured ? 'CONFIGURED' : 'NOT CONFIGURED'}</span>
           <span class="hv-badge ${d.google_configured ? 'hv-badge-bullish' : 'hv-badge-warning'}">Google OAuth: ${d.google_configured ? 'CONFIGURED' : 'NOT CONFIGURED'}</span>
+        </div>
+      </div>
+
+      <div class="hv-card">
+        <div class="hv-flex-between" style="flex-wrap:wrap; gap:10px;">
+          <div>
+            <div class="hv-micro-label">Global Access &amp; Monetization Policy</div>
+            <div style="margin-top:6px; display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+              <span class="hv-badge ${d.access_policy?.is_free_window_active ? 'hv-badge-bullish' : d.access_policy?.global_mode === 'maintenance' ? 'hv-badge-bearish' : 'hv-badge-info'}">Mode: ${HVApi.escapeHtml(d.access_policy?.global_mode || 'paid_for_everyone')}</span>
+              <span class="hv-badge">${d.access_policy?.temporary_free_mode ? 'TEMPORARY_FREE_MODE: ON (' + HVApi.escapeHtml(d.access_policy.temp_free_scope) + ')' : 'TEMPORARY_FREE_MODE: OFF'}</span>
+              ${d.access_policy?.expires_at ? `<span style="font-size:12px; color:var(--text-muted);">Expires: ${HVApi.escapeHtml(d.access_policy.expires_at)}</span>` : ''}
+            </div>
+          </div>
+          <button class="btn btn-primary btn-sm" onclick="HVAdmin.go('access-control')">Open Access Control Center →</button>
         </div>
       </div>
     `;
@@ -297,15 +312,19 @@ const HVAdmin = {
     document.getElementById('adm-main').innerHTML = `
       <h1 style="margin:0 0 16px; font-size:24px;">Subscription Plans & Feature Pricing</h1>
       <div class="hv-card" style="margin-bottom:20px;">
-        <h3>Subscription Plans</h3>
+        <div class="hv-flex-between" style="margin-bottom:10px;">
+          <h3 style="margin:0;">Subscription Plans (Monthly &amp; Yearly)</h3>
+          <button class="btn btn-secondary btn-sm" onclick="HVAdmin.go('access-control')">Temporary Free Mode &amp; Rules →</button>
+        </div>
         <div class="hv-table-wrap">
           <table class="hv-table">
-            <thead><tr><th>Plan</th><th>Price (INR)</th><th>Monthly Limit</th><th>Daily Limit</th><th>Active</th><th>Save</th></tr></thead>
+            <thead><tr><th>Plan</th><th>Price (INR)</th><th>Cycle Days (30=Mo / 365=Yr)</th><th>Monthly Limit</th><th>Daily Limit</th><th>Active</th><th>Save</th></tr></thead>
             <tbody>
               ${res.data.plans.map(p => `
                 <tr>
                   <td><strong>${HVApi.escapeHtml(p.name)}</strong></td>
                   <td><input type="number" class="hv-input" id="pl-px-${p.id}" value="${p.price_inr}" style="width:100px;" /></td>
+                  <td><input type="number" class="hv-input" id="pl-cy-${p.id}" value="${p.billing_cycle_days || 30}" style="width:90px;" /></td>
                   <td><input type="number" class="hv-input" id="pl-ml-${p.id}" value="${p.monthly_analysis_limit}" style="width:90px;" /></td>
                   <td><input type="number" class="hv-input" id="pl-dl-${p.id}" value="${p.daily_analysis_limit}" style="width:80px;" /></td>
                   <td><input type="checkbox" id="pl-ac-${p.id}" ${Number(p.is_active) ? 'checked' : ''} /></td>
@@ -318,7 +337,7 @@ const HVAdmin = {
       </div>
 
       <div class="hv-card">
-        <h3>Feature Pricing & First-Use Free Eligibility</h3>
+        <h3>Feature Pricing &amp; First-Use Free Eligibility</h3>
         <div class="hv-table-wrap">
           <table class="hv-table">
             <thead><tr><th>Feature</th><th>1st Use Free</th><th>Single Price (INR)</th><th>Promo (INR)</th><th>Enabled</th><th>Save</th></tr></thead>
@@ -344,11 +363,12 @@ const HVAdmin = {
     await HVApi.patch('admin/plans', {
       id,
       price_inr: document.getElementById(`pl-px-${id}`).value,
+      billing_cycle_days: document.getElementById(`pl-cy-${id}`).value,
       monthly_analysis_limit: document.getElementById(`pl-ml-${id}`).value,
       daily_analysis_limit: document.getElementById(`pl-dl-${id}`).value,
       is_active: document.getElementById(`pl-ac-${id}`).checked,
     });
-    HVApi.toast('Plan updated.', 'success');
+    HVApi.toast('Plan updated (change logged).', 'success');
   },
 
   async saveFeature(id) {
@@ -423,6 +443,565 @@ const HVAdmin = {
       <div class="hv-table-wrap"><table class="hv-table">
         <thead><tr><th>Time</th><th>Actor</th><th>Role</th><th>Action</th><th>Target</th><th>IP</th></tr></thead>
         <tbody>${(res.data || []).map(l => `<tr><td>${l.created_at}</td><td>${HVApi.escapeHtml(l.full_name || 'System')}</td><td><span class="hv-badge">${l.actor_role}</span></td><td>${HVApi.escapeHtml(l.action)}</td><td>${HVApi.escapeHtml((l.target_type || '') + ' ' + (l.target_id || ''))}</td><td class="tabular-nums">${l.ip_address}</td></tr>`).join('')}</tbody>
+      </table></div>`;
+  },
+
+  // --- ACCESS CONTROL & MONETIZATION CENTER (Sections A-I) ---
+  async renderAccessControl(tab) {
+    if (tab) this.state.acTab = tab;
+    const activeTab = this.state.acTab || 'global';
+    const main = document.getElementById('adm-main');
+    main.innerHTML = '<div class="hv-card"><div class="hv-micro-label">Loading Access Control Center...</div></div>';
+
+    const res = await HVApi.get('admin/access/overview');
+    const ov = res.data;
+    this.state.acOverview = ov;
+    const pol = ov.policy || {};
+
+    main.innerHTML = `
+      <div class="hv-flex-between" style="margin-bottom:14px; flex-wrap:wrap; gap:10px;">
+        <div>
+          <h1 style="margin:0; font-size:24px;">Access Control &amp; Temporary Free Mode</h1>
+          <div style="color:var(--text-muted); font-size:13px;">Reversible policy engine preserving all subscriptions, plans, credits, and payment history.</div>
+        </div>
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+          <button class="btn btn-secondary btn-sm" onclick="HVAdmin.go('monetization')">Plans &amp; Pricing</button>
+          <button class="btn btn-danger btn-sm" onclick="HVAdmin.restorePaidMode()">Restore Paid Mode</button>
+        </div>
+      </div>
+
+      <div class="hv-banner ${pol.is_free_window_active ? 'hv-banner-free' : pol.global_mode === 'maintenance' ? 'hv-banner-error' : ''}" style="margin-bottom:16px; flex-wrap:wrap; gap:8px;">
+        <div>
+          <span class="hv-badge ${pol.is_free_window_active ? 'hv-badge-bullish' : 'hv-badge-info'}">${HVApi.escapeHtml(pol.global_mode || 'paid_for_everyone')}</span>
+          <span style="font-size:13px; margin-left:8px;">TEMPORARY_FREE_MODE: <strong>${pol.temporary_free_mode ? 'ON' : 'OFF'}</strong> (${HVApi.escapeHtml(pol.temp_free_scope || 'everyone')})${pol.expires_at ? ' • Expires: ' + HVApi.escapeHtml(pol.expires_at) : ''}</span>
+        </div>
+        ${!pol.table_ready ? '<span class="hv-badge hv-badge-warning">Run Migration 003 SQL on DB</span>' : ''}
+      </div>
+
+      <div class="hv-tabs" style="margin-bottom:18px; flex-wrap:wrap;">
+        <button class="hv-tab ${activeTab === 'global' ? 'active' : ''}" onclick="HVAdmin.renderAccessControl('global')">Global &amp; Scheduler</button>
+        <button class="hv-tab ${activeTab === 'users' ? 'active' : ''}" onclick="HVAdmin.renderAccessControl('users')">User Access &amp; Preview</button>
+        <button class="hv-tab ${activeTab === 'features' ? 'active' : ''}" onclick="HVAdmin.renderAccessControl('features')">Feature Rules</button>
+        <button class="hv-tab ${activeTab === 'groups' ? 'active' : ''}" onclick="HVAdmin.renderAccessControl('groups')">Roles &amp; Groups</button>
+        <button class="hv-tab ${activeTab === 'logs' ? 'active' : ''}" onclick="HVAdmin.renderAccessControl('logs')">Access Change Logs</button>
+      </div>
+
+      <div id="ac-tab-body"></div>
+    `;
+
+    if (activeTab === 'global') this.renderAcGlobalTab(ov);
+    else if (activeTab === 'users') this.renderAcUsersTab(ov);
+    else if (activeTab === 'features') this.renderAcFeaturesTab(ov);
+    else if (activeTab === 'groups') this.renderAcGroupsTab(ov);
+    else this.renderAcLogsTab(ov);
+  },
+
+  async restorePaidMode() {
+    if (!window.confirm('Restore normal Paid Mode (turn OFF Temporary Free Mode and Maintenance Mode)? Existing paid plans and credits remain untouched.')) return;
+    const res = await HVApi.post('admin/access/restore-paid', {});
+    HVApi.toast(res.message, 'success');
+    this.renderAccessControl();
+  },
+
+  renderAcGlobalTab(ov) {
+    const p = ov.policy || {};
+    const cfg = p.scope_config || {};
+    const body = document.getElementById('ac-tab-body');
+    body.innerHTML = `
+      <form id="ac-global-form" class="hv-card" style="display:flex; flex-direction:column; gap:16px;">
+        <div class="hv-grid-3">
+          <div class="hv-field">
+            <label class="hv-micro-label">Global Access Mode</label>
+            <select id="ac-gmode" class="hv-select">
+              <option value="paid_for_everyone" ${p.global_mode === 'paid_for_everyone' ? 'selected' : ''}>Paid for Everyone (Default)</option>
+              <option value="free_for_everyone" ${p.global_mode === 'free_for_everyone' ? 'selected' : ''}>Free for Everyone</option>
+              <option value="mixed" ${p.global_mode === 'mixed' ? 'selected' : ''}>Mixed Mode (Scoped Free + Paid)</option>
+              <option value="custom" ${p.global_mode === 'custom' ? 'selected' : ''}>Custom Access Mode (Rules Engine)</option>
+              <option value="maintenance" ${p.global_mode === 'maintenance' ? 'selected' : ''}>Maintenance / Disabled Mode</option>
+            </select>
+          </div>
+          <div class="hv-field">
+            <label class="hv-micro-label">TEMPORARY_FREE_MODE</label>
+            <select id="ac-tfree" class="hv-select">
+              <option value="0" ${!p.temporary_free_mode ? 'selected' : ''}>OFF (Normal Billing &amp; Trials)</option>
+              <option value="1" ${p.temporary_free_mode ? 'selected' : ''}>ON (Bypass Payment Gates per Scope)</option>
+            </select>
+          </div>
+          <div class="hv-field">
+            <label class="hv-micro-label">Temporary Free Scope</label>
+            <select id="ac-scope" class="hv-select">
+              ${['everyone', 'selected_users', 'new_users', 'existing_users', 'active_subscribers', 'expired_subscribers', 'selected_roles', 'selected_groups'].map(s =>
+                `<option value="${s}" ${p.temp_free_scope === s ? 'selected' : ''}>${s.replace(/_/g, ' ').toUpperCase()}</option>`
+              ).join('')}
+            </select>
+          </div>
+        </div>
+
+        <div class="hv-grid-4">
+          <div class="hv-field">
+            <label class="hv-micro-label">Duration / Scheduler Preset</label>
+            <select id="ac-preset" class="hv-select">
+              <option value="immediate">Immediate / Until Revoked</option>
+              <option value="1d">1-Day Access Window</option>
+              <option value="7d">7-Day Access Window</option>
+              <option value="30d">30-Day Access Window</option>
+              <option value="lifetime">No Automatic Expiry</option>
+              <option value="custom">Custom Start &amp; Expiry</option>
+            </select>
+          </div>
+          <div class="hv-field">
+            <label class="hv-micro-label">Schedule Starts (Optional)</label>
+            <input id="ac-start" class="hv-input" placeholder="YYYY-MM-DD HH:MM:SS" value="${HVApi.escapeHtml(p.starts_at || '')}" />
+          </div>
+          <div class="hv-field">
+            <label class="hv-micro-label">Schedule Expires (Optional)</label>
+            <input id="ac-exp" class="hv-input" placeholder="YYYY-MM-DD HH:MM:SS" value="${HVApi.escapeHtml(p.expires_at || '')}" />
+          </div>
+          <div class="hv-field">
+            <label class="hv-micro-label">Free AI Daily Safety Cap (0 = Plan/Rate)</label>
+            <input id="ac-aicap" type="number" class="hv-input" value="${Number(cfg.daily_free_ai_cap || 0)}" />
+          </div>
+        </div>
+
+        <div class="hv-grid-3">
+          <div class="hv-field">
+            <label class="hv-micro-label">New User Window (Days)</label>
+            <input id="ac-newdays" type="number" class="hv-input" value="${Number(cfg.new_user_window_days || 7)}" />
+          </div>
+          <div class="hv-field">
+            <label class="hv-micro-label">Scoped User IDs (comma-separated)</label>
+            <input id="ac-uids" class="hv-input" placeholder="e.g. 12,15,24" value="${HVApi.escapeHtml((cfg.selected_user_ids || []).join(','))}" />
+          </div>
+          <div class="hv-field">
+            <label class="hv-micro-label">Scoped Group IDs (comma-separated)</label>
+            <input id="ac-gids" class="hv-input" placeholder="e.g. 1,2" value="${HVApi.escapeHtml((cfg.selected_group_ids || []).join(','))}" />
+          </div>
+        </div>
+
+        <div class="hv-grid-2">
+          <div class="hv-field">
+            <label class="hv-micro-label">Maintenance Mode Message</label>
+            <input id="ac-maint" class="hv-input" value="${HVApi.escapeHtml(p.maintenance_message || '')}" />
+          </div>
+          <div class="hv-field">
+            <label class="hv-micro-label">Change Note (Audit Log)</label>
+            <input id="ac-note" class="hv-input" placeholder="Reason for policy switch..." />
+          </div>
+        </div>
+
+        <label style="font-size:13px;"><input type="checkbox" id="ac-autorestore" ${Number(p.auto_restore_paid ?? 1) ? 'checked' : ''} /> Automatically expire Free Mode and restore Paid Rules when expiry time passes</label>
+
+        <div style="display:flex; gap:10px; flex-wrap:wrap;">
+          <button type="submit" class="btn btn-primary">Save &amp; Apply Global Policy</button>
+          <button type="button" class="btn btn-secondary" onclick="HVAdmin.restorePaidMode()">Restore Paid Mode Immediately</button>
+        </div>
+      </form>
+    `;
+
+    document.getElementById('ac-global-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const mode = document.getElementById('ac-gmode').value;
+      const tfree = document.getElementById('ac-tfree').value === '1';
+      if (!window.confirm(`Confirm global access change to "${mode}" (TEMPORARY_FREE_MODE=${tfree ? 'ON' : 'OFF'})?`)) return;
+
+      const parseIds = (str) => str.split(',').map(x => parseInt(x.trim(), 10)).filter(n => !Number.isNaN(n) && n > 0);
+      try {
+        const res = await HVApi.put('admin/access/global-policy', {
+          global_mode: mode,
+          temporary_free_mode: tfree,
+          temp_free_scope: document.getElementById('ac-scope').value,
+          duration_preset: document.getElementById('ac-preset').value,
+          starts_at: document.getElementById('ac-start').value,
+          expires_at: document.getElementById('ac-exp').value,
+          auto_restore_paid: document.getElementById('ac-autorestore').checked,
+          maintenance_message: document.getElementById('ac-maint').value,
+          change_note: document.getElementById('ac-note').value,
+          scope_config: {
+            new_user_window_days: parseInt(document.getElementById('ac-newdays').value || '7', 10),
+            daily_free_ai_cap: parseInt(document.getElementById('ac-aicap').value || '0', 10),
+            selected_user_ids: parseIds(document.getElementById('ac-uids').value),
+            selected_group_ids: parseIds(document.getElementById('ac-gids').value),
+            selected_roles: ['customer'],
+          },
+        });
+        HVApi.toast(res.message, 'success');
+        this.renderAccessControl('global');
+      } catch (err) {
+        HVApi.toast(err.message, 'error');
+      }
+    });
+  },
+
+  async renderAcUsersTab(ov) {
+    const body = document.getElementById('ac-tab-body');
+    const features = ov.features || [];
+    const plans = ov.plans || [];
+    const userRules = (ov.rules || []).filter(r => r.target_type === 'user');
+
+    body.innerHTML = `
+      <div class="hv-grid-asymmetric" style="gap:18px; align-items:start;">
+        <div class="hv-card">
+          <div class="hv-micro-label" style="margin-bottom:8px;">Search Users (Name, Email, Phone, or User ID)</div>
+          <div style="display:flex; gap:8px; margin-bottom:12px;">
+            <input id="ac-user-q" class="hv-input" placeholder="Search user ID, email, phone, or name..." />
+            <button type="button" id="ac-user-search-btn" class="btn btn-primary btn-sm">Search</button>
+          </div>
+          <div id="ac-user-results" class="hv-table-wrap"></div>
+        </div>
+
+        <div class="hv-card">
+          <div class="hv-micro-label" style="margin-bottom:8px;">Assign User Access Rule or Override</div>
+          <form id="ac-user-rule-form" style="display:flex; flex-direction:column; gap:10px;">
+            <div class="hv-grid-2">
+              <div class="hv-field"><label class="hv-micro-label">User ID</label><input id="ur-uid" type="number" class="hv-input" value="${HVApi.escapeHtml(this.state.acSelectedUserId || '')}" required /></div>
+              <div class="hv-field">
+                <label class="hv-micro-label">Feature Scope</label>
+                <select id="ur-fkey" class="hv-select">
+                  <option value="*">All Features (*)</option>
+                  ${features.map(f => `<option value="${HVApi.escapeHtml(f.feature_key)}">${HVApi.escapeHtml(f.name)}</option>`).join('')}
+                </select>
+              </div>
+            </div>
+            <div class="hv-grid-2">
+              <div class="hv-field">
+                <label class="hv-micro-label">Access Assignment</label>
+                <select id="ur-mode" class="hv-select">
+                  <option value="temp_free">Temporary Free Access</option>
+                  <option value="free">Free Access</option>
+                  <option value="lifetime_free">Lifetime Free Access</option>
+                  <option value="trial">Trial Access</option>
+                  <option value="paid">Paid Access (Force Paid)</option>
+                  <option value="custom">Custom Price / Discount</option>
+                  <option value="disabled">Disabled Access</option>
+                </select>
+              </div>
+              <div class="hv-field">
+                <label class="hv-micro-label">Duration</label>
+                <select id="ur-dur" class="hv-select">
+                  <option value="1d">1 Day</option>
+                  <option value="7d">7 Days</option>
+                  <option value="30d">30 Days</option>
+                  <option value="lifetime">Lifetime</option>
+                  <option value="custom">Custom Window</option>
+                </select>
+              </div>
+            </div>
+            <div class="hv-grid-2">
+              <div class="hv-field"><label class="hv-micro-label">Custom Price INR (Optional)</label><input id="ur-price" type="number" step="0.01" class="hv-input" placeholder="Optional" /></div>
+              <div class="hv-field"><label class="hv-micro-label">Discount % (Optional)</label><input id="ur-disc" type="number" step="0.1" class="hv-input" placeholder="e.g. 25" /></div>
+            </div>
+            <div class="hv-grid-2">
+              <div class="hv-field"><label class="hv-micro-label">Start (Optional)</label><input id="ur-start" class="hv-input" placeholder="YYYY-MM-DD HH:MM:SS" /></div>
+              <div class="hv-field"><label class="hv-micro-label">Expiry (If Custom)</label><input id="ur-exp" class="hv-input" placeholder="YYYY-MM-DD HH:MM:SS" /></div>
+            </div>
+            <div class="hv-field"><label class="hv-micro-label">Reason / Note</label><input id="ur-reason" class="hv-input" placeholder="e.g. Partner complimentary pass" /></div>
+            <button type="submit" class="btn btn-primary btn-sm">Apply User Access Rule</button>
+          </form>
+
+          <hr style="border:0; border-top:1px solid var(--border-subtle); margin:16px 0;" />
+          <div class="hv-micro-label" style="margin-bottom:8px;">Grant Complimentary Subscription (Preserves Payments)</div>
+          <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <select id="cg-plan" class="hv-select" style="flex:1;">${plans.filter(p => Number(p.price_inr) > 0).map(p => `<option value="${HVApi.escapeHtml(p.slug)}">${HVApi.escapeHtml(p.name)}</option>`).join('')}</select>
+            <input id="cg-days" type="number" class="hv-input" value="30" style="width:80px;" title="Days" />
+            <button type="button" class="btn btn-secondary btn-sm" onclick="HVAdmin.grantComplimentarySub()">Grant Plan</button>
+          </div>
+        </div>
+      </div>
+
+      <div id="ac-user-preview-box" style="margin-top:18px;"></div>
+
+      <div class="hv-card" style="margin-top:18px;">
+        <h3 style="margin:0 0 12px;">Active User-Specific Rules</h3>
+        ${this.renderRulesTable(userRules, 'users')}
+      </div>
+    `;
+
+    const loadUsers = async () => {
+      const q = document.getElementById('ac-user-q').value;
+      const resU = await HVApi.get('admin/access/users?q=' + encodeURIComponent(q));
+      document.getElementById('ac-user-results').innerHTML = `
+        <table class="hv-table">
+          <thead><tr><th>ID</th><th>User</th><th>Role / Status</th><th>Plan / Credits</th><th>Actions</th></tr></thead>
+          <tbody>
+            ${(resU.data || []).map(u => `
+              <tr>
+                <td class="tabular-nums">#${u.id}</td>
+                <td><strong>${HVApi.escapeHtml(u.full_name)}</strong><div style="font-size:11px; color:var(--text-muted);">${HVApi.escapeHtml(u.email || u.phone_e164 || '—')}</div></td>
+                <td><span class="hv-badge">${HVApi.escapeHtml(u.role_slug)}</span> <span class="hv-badge ${u.account_status === 'active' ? 'hv-badge-bullish' : 'hv-badge-bearish'}">${HVApi.escapeHtml(u.account_status)}</span></td>
+                <td style="font-size:12px;">${HVApi.escapeHtml(u.active_plan_name || 'None')} • ${u.feature_credits} cr</td>
+                <td style="display:flex; gap:6px; flex-wrap:wrap;">
+                  <button class="btn btn-secondary btn-sm" onclick="HVAdmin.previewUser(${u.id})">Preview Access</button>
+                  <button class="btn btn-ghost btn-sm" onclick="document.getElementById('ur-uid').value='${u.id}'; HVAdmin.state.acSelectedUserId=${u.id};">Select</button>
+                </td>
+              </tr>
+            `).join('') || '<tr><td colspan="5" style="color:var(--text-muted);">No matching users.</td></tr>'}
+          </tbody>
+        </table>`;
+    };
+    document.getElementById('ac-user-search-btn').addEventListener('click', loadUsers);
+    loadUsers();
+
+    document.getElementById('ac-user-rule-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      try {
+        const res = await HVApi.post('admin/access/rules', {
+          target_type: 'user',
+          target_id: document.getElementById('ur-uid').value,
+          feature_key: document.getElementById('ur-fkey').value,
+          access_mode: document.getElementById('ur-mode').value,
+          duration_preset: document.getElementById('ur-dur').value,
+          custom_price_inr: document.getElementById('ur-price').value,
+          discount_percent: document.getElementById('ur-disc').value,
+          starts_at: document.getElementById('ur-start').value,
+          expires_at: document.getElementById('ur-exp').value,
+          reason: document.getElementById('ur-reason').value,
+        });
+        HVApi.toast(res.message, 'success');
+        this.renderAccessControl('users');
+      } catch (err) {
+        HVApi.toast(err.message, 'error');
+      }
+    });
+
+    if (this.state.acSelectedUserId) {
+      this.previewUser(this.state.acSelectedUserId);
+    }
+  },
+
+  async previewUser(uid) {
+    this.state.acSelectedUserId = uid;
+    const uidInput = document.getElementById('ur-uid');
+    if (uidInput) uidInput.value = uid;
+    const box = document.getElementById('ac-user-preview-box');
+    box.innerHTML = '<div class="hv-card"><div class="hv-micro-label">Calculating effective feature permissions...</div></div>';
+    try {
+      const res = await HVApi.get(`admin/access/users/${uid}/preview`);
+      const d = res.data;
+      const u = d.user;
+      box.innerHTML = `
+        <div class="hv-card" style="border-color:var(--border-strong);">
+          <div class="hv-flex-between" style="margin-bottom:12px; flex-wrap:wrap; gap:8px;">
+            <div>
+              <h3 style="margin:0;">Effective Access Preview: ${HVApi.escapeHtml(u.full_name)} (#${u.id})</h3>
+              <div style="font-size:12px; color:var(--text-muted);">Status: ${HVApi.escapeHtml(u.account_status)} • Groups: ${(d.groups || []).map(g => HVApi.escapeHtml(g.name)).join(', ') || 'None'} • Sub: ${HVApi.escapeHtml(d.latest_subscription ? `${d.latest_subscription.plan_name} (${d.latest_subscription.status}, exp ${d.latest_subscription.expires_at})` : 'None')}</div>
+            </div>
+          </div>
+          <div class="hv-table-wrap">
+            <table class="hv-table">
+              <thead><tr><th>Feature</th><th>Access</th><th>Decision Reason</th><th>Source / Expiry</th><th>Effective Price</th></tr></thead>
+              <tbody>
+                ${(d.features || []).map(f => `
+                  <tr>
+                    <td><strong>${HVApi.escapeHtml(f.feature_name)}</strong><div style="font-size:11px; color:var(--text-muted);">${HVApi.escapeHtml(f.feature_key)}</div></td>
+                    <td><span class="hv-badge ${f.allowed ? 'hv-badge-bullish' : 'hv-badge-bearish'}">${HVApi.escapeHtml(f.status)}</span></td>
+                    <td style="font-size:12.5px;">${HVApi.escapeHtml(f.reason)}</td>
+                    <td style="font-size:12px;">${HVApi.escapeHtml(f.rule_source)}${f.expires_at ? '<br/>Exp: ' + HVApi.escapeHtml(f.expires_at) : ''}</td>
+                    <td class="tabular-nums">₹${f.effective_price_inr}</td>
+                  </tr>
+                `).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>`;
+    } catch (err) {
+      box.innerHTML = `<div class="hv-banner hv-banner-error">${HVApi.escapeHtml(err.message)}</div>`;
+    }
+  },
+
+  async grantComplimentarySub() {
+    const uid = document.getElementById('ur-uid').value;
+    if (!uid) { HVApi.toast('Select or enter a User ID first.', 'error'); return; }
+    try {
+      const res = await HVApi.post('admin/access/grant-complimentary', {
+        user_id: uid,
+        grant_type: 'subscription',
+        target_slug: document.getElementById('cg-plan').value,
+        days: document.getElementById('cg-days').value,
+      });
+      HVApi.toast(res.message, 'success');
+      this.previewUser(uid);
+    } catch (err) {
+      HVApi.toast(err.message, 'error');
+    }
+  },
+
+  renderAcFeaturesTab(ov) {
+    const features = ov.features || [];
+    const featRules = (ov.rules || []).filter(r => r.target_type === 'feature');
+    document.getElementById('ac-tab-body').innerHTML = `
+      <div class="hv-card" style="margin-bottom:18px;">
+        <h3 style="margin:0 0 12px;">Set Independent Feature Access Rule</h3>
+        <form id="ac-feat-rule-form" class="hv-grid-4" style="gap:10px; align-items:end;">
+          <div class="hv-field"><label class="hv-micro-label">Feature</label><select id="fr-key" class="hv-select">${features.map(f => `<option value="${HVApi.escapeHtml(f.feature_key)}">${HVApi.escapeHtml(f.name)}</option>`).join('')}</select></div>
+          <div class="hv-field">
+            <label class="hv-micro-label">Feature Mode</label>
+            <select id="fr-mode" class="hv-select">
+              <option value="free_for_everyone">Free for Everyone</option>
+              <option value="paid_for_everyone">Paid for Everyone</option>
+              <option value="free_selected_users">Free for Selected Users</option>
+              <option value="paid_selected_users">Paid for Selected Users</option>
+              <option value="trial">Trial Access</option>
+              <option value="disabled">Disabled</option>
+              <option value="custom">Custom Rule / Price</option>
+            </select>
+          </div>
+          <div class="hv-field"><label class="hv-micro-label">Duration</label><select id="fr-dur" class="hv-select"><option value="lifetime">Until Revoked</option><option value="1d">1 Day</option><option value="7d">7 Days</option><option value="30d">30 Days</option></select></div>
+          <button type="submit" class="btn btn-primary">Apply Feature Rule</button>
+          <div class="hv-field"><label class="hv-micro-label">Custom Price INR</label><input id="fr-price" type="number" step="0.01" class="hv-input" placeholder="Optional" /></div>
+          <div class="hv-field"><label class="hv-micro-label">Discount %</label><input id="fr-disc" type="number" step="0.1" class="hv-input" placeholder="Optional" /></div>
+          <div class="hv-field" style="grid-column:span 2;"><label class="hv-micro-label">Reason</label><input id="fr-reason" class="hv-input" placeholder="Optional explanation..." /></div>
+        </form>
+      </div>
+      <div class="hv-card">
+        <h3 style="margin:0 0 12px;">Active Feature-Level Rules</h3>
+        ${this.renderRulesTable(featRules, 'features')}
+      </div>
+    `;
+    document.getElementById('ac-feat-rule-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const fkey = document.getElementById('fr-key').value;
+      const res = await HVApi.post('admin/access/rules', {
+        target_type: 'feature',
+        target_id: fkey,
+        feature_key: fkey,
+        access_mode: document.getElementById('fr-mode').value,
+        duration_preset: document.getElementById('fr-dur').value,
+        custom_price_inr: document.getElementById('fr-price').value,
+        discount_percent: document.getElementById('fr-disc').value,
+        reason: document.getElementById('fr-reason').value,
+      });
+      HVApi.toast(res.message, 'success');
+      this.renderAccessControl('features');
+    });
+  },
+
+  renderAcGroupsTab(ov) {
+    const groups = ov.groups || [];
+    const roles = ov.roles || [];
+    const features = ov.features || [];
+    const grRules = (ov.rules || []).filter(r => r.target_type === 'group' || r.target_type === 'role');
+
+    document.getElementById('ac-tab-body').innerHTML = `
+      <div class="hv-grid-2" style="gap:18px; margin-bottom:18px;">
+        <div class="hv-card">
+          <h3 style="margin:0 0 10px;">Create User Group</h3>
+          <form id="ac-grp-form" style="display:flex; flex-direction:column; gap:10px;">
+            <input id="grp-name" class="hv-input" placeholder="Group Name (e.g. Early Beta Traders)" required />
+            <input id="grp-desc" class="hv-input" placeholder="Description..." />
+            <button type="submit" class="btn btn-primary btn-sm">Create Group</button>
+          </form>
+          <hr style="border:0; border-top:1px solid var(--border-subtle); margin:14px 0;" />
+          <div class="hv-micro-label" style="margin-bottom:8px;">Existing Groups &amp; Member Assignment</div>
+          ${groups.map(g => `
+            <div class="hv-flex-between" style="padding:8px 0; border-bottom:1px solid var(--border-subtle); gap:8px; flex-wrap:wrap;">
+              <div><strong>${HVApi.escapeHtml(g.name)}</strong> <span class="hv-badge">#${g.id} • ${g.member_count} members</span></div>
+              <div style="display:flex; gap:4px;">
+                <input type="number" id="gm-uid-${g.id}" class="hv-input" placeholder="User ID" style="width:90px;" />
+                <button class="btn btn-secondary btn-sm" onclick="HVAdmin.groupMember(${g.id},'add')">Add</button>
+                <button class="btn btn-danger btn-sm" onclick="HVAdmin.groupMember(${g.id},'remove')">Remove</button>
+              </div>
+            </div>
+          `).join('') || '<div style="color:var(--text-muted); font-size:13px;">No groups created yet.</div>'}
+        </div>
+
+        <div class="hv-card">
+          <h3 style="margin:0 0 10px;">Assign Group or Role Rule</h3>
+          <form id="ac-gr-rule-form" style="display:flex; flex-direction:column; gap:10px;">
+            <div class="hv-grid-2">
+              <div class="hv-field"><label class="hv-micro-label">Target Type</label><select id="gr-type" class="hv-select"><option value="group">User Group</option><option value="role">Role</option></select></div>
+              <div class="hv-field"><label class="hv-micro-label">Group ID or Role Slug</label><input id="gr-tid" class="hv-input" placeholder="Group ID (e.g. 1) or customer" required /></div>
+            </div>
+            <div class="hv-grid-2">
+              <div class="hv-field"><label class="hv-micro-label">Feature</label><select id="gr-fkey" class="hv-select"><option value="*">All Features (*)</option>${features.map(f => `<option value="${HVApi.escapeHtml(f.feature_key)}">${HVApi.escapeHtml(f.name)}</option>`).join('')}</select></div>
+              <div class="hv-field"><label class="hv-micro-label">Mode</label><select id="gr-mode" class="hv-select"><option value="temp_free">Temporary Free</option><option value="free">Free</option><option value="trial">Trial</option><option value="paid">Paid</option><option value="disabled">Disabled</option></select></div>
+            </div>
+            <div class="hv-grid-2">
+              <div class="hv-field"><label class="hv-micro-label">Duration</label><select id="gr-dur" class="hv-select"><option value="7d">7 Days</option><option value="1d">1 Day</option><option value="30d">30 Days</option><option value="lifetime">Lifetime</option></select></div>
+              <div class="hv-field"><label class="hv-micro-label">Reason</label><input id="gr-reason" class="hv-input" placeholder="e.g. VIP cohort access" /></div>
+            </div>
+            <button type="submit" class="btn btn-primary btn-sm">Apply Group/Role Rule</button>
+          </form>
+          <div style="margin-top:12px; font-size:12px; color:var(--text-muted);">Available Roles: ${roles.map(r => HVApi.escapeHtml(r.slug)).join(', ')}</div>
+        </div>
+      </div>
+      <div class="hv-card">
+        <h3 style="margin:0 0 12px;">Active Group &amp; Role Rules</h3>
+        ${this.renderRulesTable(grRules, 'groups')}
+      </div>
+    `;
+    document.getElementById('ac-grp-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      await HVApi.post('admin/access/groups', { name: document.getElementById('grp-name').value, description: document.getElementById('grp-desc').value });
+      HVApi.toast('Group saved.', 'success');
+      this.renderAccessControl('groups');
+    });
+    document.getElementById('ac-gr-rule-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      await HVApi.post('admin/access/rules', {
+        target_type: document.getElementById('gr-type').value,
+        target_id: document.getElementById('gr-tid').value,
+        feature_key: document.getElementById('gr-fkey').value,
+        access_mode: document.getElementById('gr-mode').value,
+        duration_preset: document.getElementById('gr-dur').value,
+        reason: document.getElementById('gr-reason').value,
+      });
+      HVApi.toast('Rule saved.', 'success');
+      this.renderAccessControl('groups');
+    });
+  },
+
+  async groupMember(gid, action) {
+    const uid = document.getElementById(`gm-uid-${gid}`).value;
+    if (!uid) { HVApi.toast('Enter User ID.', 'error'); return; }
+    await HVApi.post(`admin/access/groups/${gid}/members`, { user_id: uid, action });
+    HVApi.toast('Group membership updated.', 'success');
+    this.renderAccessControl('groups');
+  },
+
+  renderAcLogsTab(ov) {
+    const logs = ov.logs || [];
+    document.getElementById('ac-tab-body').innerHTML = `
+      <div class="hv-card">
+        <h3 style="margin:0 0 12px;">Access &amp; Pricing Change Audit Logs</h3>
+        <div class="hv-table-wrap"><table class="hv-table">
+          <thead><tr><th>Time</th><th>Admin</th><th>Action</th><th>Scope</th><th>Previous → New</th><th>Note</th></tr></thead>
+          <tbody>
+            ${logs.map(l => `
+              <tr>
+                <td>${HVApi.escapeHtml(l.created_at)}</td>
+                <td>${HVApi.escapeHtml(l.admin_name || 'System')}</td>
+                <td><span class="hv-badge">${HVApi.escapeHtml(l.action)}</span></td>
+                <td>${HVApi.escapeHtml(l.scope_type)}:${HVApi.escapeHtml(l.scope_id || '')}</td>
+                <td style="font-size:11px; max-width:340px; word-break:break-word;">
+                  <div style="color:var(--text-muted);">Prev: ${HVApi.escapeHtml(l.previous_value_json || '—')}</div>
+                  <div>New: ${HVApi.escapeHtml(l.new_value_json || '—')}</div>
+                </td>
+                <td style="font-size:12px;">${HVApi.escapeHtml(l.note || '')}</td>
+              </tr>
+            `).join('') || '<tr><td colspan="6" style="color:var(--text-muted);">No access change logs recorded yet.</td></tr>'}
+          </tbody>
+        </table></div>
+      </div>
+    `;
+  },
+
+  renderRulesTable(rules, currentTab) {
+    return `
+      <div class="hv-table-wrap"><table class="hv-table">
+        <thead><tr><th>Target</th><th>Feature</th><th>Mode</th><th>Window</th><th>Reason</th><th>Status</th><th>Action</th></tr></thead>
+        <tbody>
+          ${(rules || []).map(r => `
+            <tr>
+              <td><strong>${HVApi.escapeHtml(r.target_type)}</strong>: ${HVApi.escapeHtml(r.target_user_name || r.target_group_name || r.target_id)}</td>
+              <td>${HVApi.escapeHtml(r.feature_key)}</td>
+              <td><span class="hv-badge">${HVApi.escapeHtml(r.access_mode)}</span>${r.custom_price_inr !== null ? ` (₹${r.custom_price_inr})` : ''}${r.discount_percent !== null ? ` (-${r.discount_percent}%)` : ''}</td>
+              <td style="font-size:11.5px;">${r.is_lifetime ? 'Lifetime' : (r.expires_at ? 'Until ' + HVApi.escapeHtml(r.expires_at) : 'Until Revoked')}</td>
+              <td style="font-size:12px;">${HVApi.escapeHtml(r.reason || '—')}</td>
+              <td><span class="hv-badge ${Number(r.is_active) ? 'hv-badge-bullish' : ''}">${Number(r.is_active) ? 'Active' : 'Inactive'}</span></td>
+              <td>${Number(r.is_active) ? `<button class="btn btn-danger btn-sm" onclick="HVApi.post('admin/access/rules/${r.id}/revoke').then(()=>HVAdmin.renderAccessControl('${currentTab}'))">Revoke</button>` : '—'}</td>
+            </tr>
+          `).join('') || '<tr><td colspan="7" style="color:var(--text-muted);">No active rules in this category.</td></tr>'}
+        </tbody>
       </table></div>`;
   },
 };

@@ -16,6 +16,8 @@
       <p style="color:var(--text-secondary);">Start with one free successful use on every eligible feature. Subscribe monthly or unlock individual features via Razorpay.</p>
     </div>
 
+    <div id="access-mode-banner" style="display:none; margin-bottom:24px;"></div>
+
     <div id="plans-grid" class="hv-grid-4" style="margin-bottom:44px;">
       <div class="hv-card"><div class="hv-micro-label">Loading live pricing...</div></div>
     </div>
@@ -45,6 +47,15 @@
         const res = await HVApi.get('billing/catalog');
         const plans = res.data.plans || [];
         const features = res.data.features || [];
+        const pol = res.data.access_policy || {};
+        const ab = document.getElementById('access-mode-banner');
+        if (ab && pol.global_mode === 'maintenance') {
+          ab.style.display = 'block';
+          ab.innerHTML = `<div class="hv-banner hv-banner-error"><span>${HVApi.escapeHtml(pol.maintenance_message || 'Scheduled maintenance active.')}</span></div>`;
+        } else if (ab && pol.is_free_window_active) {
+          ab.style.display = 'block';
+          ab.innerHTML = `<div class="hv-banner hv-banner-free"><span><strong>Temporarily Free Access Active</strong> — Platform features are temporarily unlocked by administrator${pol.expires_at ? ' until ' + HVApi.escapeHtml(pol.expires_at) : ''}. Standard plans &amp; pricing below remain preserved.</span></div>`;
+        }
 
         document.getElementById('plans-grid').innerHTML = plans.map(p => `
           <div class="hv-card" style="display:flex; flex-direction:column; justify-content:space-between; ${p.slug === 'pro' ? 'border-color:#ffffff;' : ''}">

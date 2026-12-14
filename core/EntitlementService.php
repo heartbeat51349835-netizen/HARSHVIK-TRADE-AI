@@ -1,13 +1,10 @@
 <?php
 /**
- * HARSHVIK AI - First-Time Free Usage & Paid Feature Entitlement Engine
+ * HARSHVIK GROUP - Feature Entitlement & Paid/Free Access Engine
  *
- * Business Rules enforced strictly on server:
- * 1. Admins & Super Admins ALWAYS have unlimited free access (never charged).
- * 2. Every customer receives ONE successful free use per eligible feature.
- * 3. Failed requests NEVER consume the free trial.
- * 4. Anti-abuse check prevents duplicate free trials across same device fingerprint.
- * 5. After first successful use, checks active Subscription Plan OR individual Feature Credits.
+ * Delegates global modes, Temporary Free Mode, user/group/role/feature overrides,
+ * and priority checks to AccessControlService while preserving all existing
+ * subscription plans, single-use credits, and First-Time Free rules.
  */
 
 declare(strict_types=1);
@@ -16,41 +13,18 @@ class EntitlementService
 {
     public static function evaluateFeatureAccess(array $user, string $featureKey): array
     {
+        return AccessControlService::resolveFeatureAccess($user, $featureKey);
+    }
+
+    /**
+     * Evaluate preserved subscription, feature credit, and First-Time Free eligibility.
+     */
+    public static function evaluateStandardSubscriptionAndTrials(array $user, array $feature, float $priceInr): array
+    {
         $userId = (int)$user['id'];
+        $featureKey = (string)$feature['feature_key'];
 
-        // 1. Admin unlimited free access
-        if (Auth::isAdmin($user)) {
-            $testingMode = !empty($user['testing_mode_enabled']);
-            return [
-                'allowed' => true,
-                'status' => 'ADMIN_UNLIMITED',
-                'billing_mode' => $testingMode ? 'admin_test' : 'admin_free',
-                'banner' => $testingMode
-                    ? 'Admin Testing Mode Active — Unlimited Free Access (Test records isolated).'
-                    : 'Administrator Account — Unlimited Free Access.',
-                'is_test_record' => $testingMode ? 1 : 0,
-            ];
-        }
-
-        // 2. Check feature catalog configuration
-        $feature = Database::fetchOne(
-            'SELECT * FROM features_catalog WHERE feature_key = ? LIMIT 1',
-            [$featureKey]
-        );
-
-        if ($feature === null || !(int)$feature['is_enabled']) {
-            return [
-                'allowed' => false,
-                'status' => 'LOCKED',
-                'billing_mode' => null,
-                'banner' => 'This feature is currently disabled by the platform administrator.',
-                'single_use_price_inr' => 0,
-            ];
-        }
-
-        $priceInr = (float)($feature['promo_price_inr'] ?? $feature['single_use_price_inr']);
-
-        // 3. Check active subscription
+        // 1. Active subscription check
         $activeSub = Database::fetchOne(
             'SELECT s.*, p.slug AS plan_slug, p.name AS plan_name, p.monthly_analysis_limit, p.daily_analysis_limit,
                     p.allows_advanced_smc, p.allows_mtf, p.allows_annotations, p.allows_assistant, p.allows_journal, p.allows_scanner
@@ -72,6 +46,9 @@ class EntitlementService
                     'remaining_today' => $usageOk['remaining_today'],
                     'remaining_month' => $usageOk['remaining_month'],
                     'banner' => sprintf('Included in your active %s.', $activeSub['plan_name']),
+                    'reason' => "Active subscription plan '{$activeSub['plan_name']}'.",
+                    'rule_source' => 'subscription',
+                    'expires_at' => $activeSub['expires_at'],
                     'single_use_price_inr' => $priceInr,
                     'is_test_record' => 0,
                 ];
@@ -81,11 +58,14 @@ class EntitlementService
                 'status' => 'QUOTA_EXCEEDED',
                 'billing_mode' => null,
                 'banner' => $usageOk['reason'],
+                'reason' => $usageOk['reason'],
+                'rule_source' => 'subscription_quota',
+                'expires_at' => $activeSub['expires_at'],
                 'single_use_price_inr' => $priceInr,
             ];
         }
 
-        // 4. Check individual purchased feature credit
+        // 2. Individual purchased feature credit / time pass check
         $credit = Database::fetchOne(
             'SELECT * FROM feature_entitlements
              WHERE user_id = ? AND feature_key = ?
@@ -102,12 +82,15 @@ class EntitlementService
                 'entitlement_id' => (int)$credit['id'],
                 'credits_remaining' => (int)$credit['credits_remaining'],
                 'banner' => sprintf('Paid Feature Credit available (%d remaining).', (int)$credit['credits_remaining']),
+                'reason' => 'Purchased single-use credit or time pass available.',
+                'rule_source' => 'feature_credit',
+                'expires_at' => $credit['expires_at'],
                 'single_use_price_inr' => $priceInr,
                 'is_test_record' => 0,
             ];
         }
 
-        // 5. Check First-Time Free eligibility (must not have been consumed by this user or device fingerprint)
+        // 3. First-Time Free eligibility
         $globalTrialEnabled = Database::fetchOne(
             'SELECT setting_value FROM website_settings WHERE setting_key = "first_use_free_global"'
         );
@@ -133,35 +116,58 @@ class EntitlementService
                     'status' => 'FREE',
                     'billing_mode' => 'first_use_free',
                     'banner' => 'Your first use of this feature is FREE.',
+                    'reason' => 'Eligible for First-Time Free trial.',
+                    'rule_source' => 'first_use_free',
+                    'expires_at' => null,
                     'single_use_price_inr' => $priceInr,
                     'is_test_record' => 0,
                 ];
             }
         }
 
-        // 6. Trial already consumed and no paid plan/credit
+        // 4. Trial already consumed and no paid plan/credit
         return [
             'allowed' => false,
             'status' => 'USED',
             'billing_mode' => null,
             'banner' => 'You have used your free trial for this feature. Upgrade to continue.',
+            'reason' => 'Free trial consumed and no active paid plan or feature credit.',
+            'rule_source' => 'paid_gate',
+            'expires_at' => null,
             'single_use_price_inr' => $priceInr,
             'feature_name' => $feature['name'],
         ];
     }
 
     /**
+     * Map runtime billing_mode safely onto ai_analyses.billing_mode ENUM without altering schema.
+     */
+    public static function mapAnalysisBillingMode(string $runtimeMode): string
+    {
+        return match ($runtimeMode) {
+            'admin_free', 'first_use_free', 'subscription', 'feature_credit', 'admin_test' => $runtimeMode,
+            'temporary_free', 'override_free', 'passive_included' => 'admin_free',
+            default => 'first_use_free',
+        };
+    }
+
+    /**
      * Record successful feature usage ONLY AFTER the operation succeeds.
-     * Failed requests do not reach this method.
+     * Temporary Free Mode & Admin Overrides NEVER deduct purchased credits or consume free trials.
      */
     public static function consumeAfterSuccess(array $user, array $evaluation, string $featureKey, ?int $entityId = null): void
     {
         if (Auth::isAdmin($user)) {
-            return; // Admins are never charged or restricted
+            return;
         }
 
         $userId = (int)$user['id'];
         $mode = $evaluation['billing_mode'] ?? '';
+
+        // Preserve paid credits and free trials during Temporary Free Mode / Overrides
+        if (in_array($mode, ['temporary_free', 'override_free', 'admin_free', 'passive_included'], true)) {
+            return;
+        }
 
         if ($mode === 'first_use_free') {
             Database::execute(
@@ -187,19 +193,25 @@ class EntitlementService
 
     public static function getAllFeatureStatuses(array $user): array
     {
+        $policy = AccessControlService::getGlobalPolicy();
         $features = Database::fetchAll('SELECT * FROM features_catalog ORDER BY id ASC');
         $result = [];
         foreach ($features as $f) {
-            $eval = self::evaluateFeatureAccess($user, $f['feature_key']);
+            $eval = AccessControlService::resolveFeatureAccess($user, $f['feature_key'], $policy);
             $result[] = [
                 'feature_key' => $f['feature_key'],
                 'name' => $f['name'],
                 'description' => $f['description'],
                 'single_use_price_inr' => (float)$f['single_use_price_inr'],
                 'promo_price_inr' => $f['promo_price_inr'] !== null ? (float)$f['promo_price_inr'] : null,
+                'effective_price_inr' => (float)($eval['single_use_price_inr'] ?? $f['single_use_price_inr']),
                 'status' => $eval['status'],
                 'allowed' => $eval['allowed'],
+                'temporarily_free' => !empty($eval['temporarily_free']),
                 'banner' => $eval['banner'],
+                'reason' => $eval['reason'] ?? $eval['banner'],
+                'rule_source' => $eval['rule_source'] ?? 'standard_entitlement',
+                'expires_at' => $eval['expires_at'] ?? null,
             ];
         }
         return $result;
@@ -208,12 +220,12 @@ class EntitlementService
     private static function planCoversFeature(array $sub, string $featureKey): bool
     {
         return match ($featureKey) {
-            'ai_chart_analysis', 'risk_calculator' => true,
+            'ai_chart_analysis', 'risk_calculator', 'analysis_history', 'technical_indicators', 'trading_education', 'user_dashboard' => true,
             'chart_annotation' => (int)$sub['allows_annotations'] === 1,
             'multi_timeframe_analysis' => (int)$sub['allows_mtf'] === 1,
             'ai_trading_assistant' => (int)$sub['allows_assistant'] === 1,
             'trading_journal' => (int)$sub['allows_journal'] === 1,
-            'market_scanner', 'watchlist_alerts' => (int)$sub['allows_scanner'] === 1,
+            'market_scanner', 'watchlist_alerts', 'market_intelligence', 'trading_signals' => (int)$sub['allows_scanner'] === 1,
             default => false,
         };
     }
