@@ -1,12 +1,12 @@
 /**
- * HARSHVIK AI - Interactive Chart Annotation SVG Renderer
+ * HARSHVIK GROUP - Interactive Chart Annotation SVG Renderer & Image Status Handler
  * Uses approximate image percentage coordinates (never claims exact price coordinates).
  */
 
 const HVAnnotator = {
-  render(containerEl, imageUrl, annotations = [], activeConceptKeys = null) {
+  render(containerEl, imageUrl, annotations = [], activeConceptKeys = null, opts = {}) {
     if (!containerEl) return;
-    const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
     const visible = Array.isArray(annotations)
       ? annotations.filter((a) => !activeConceptKeys || activeConceptKeys.has(a.concept_key))
       : [];
@@ -38,15 +38,35 @@ const HVAnnotator = {
     }).join('');
 
     containerEl.innerHTML = `
-      <div class="hv-annotation-stage">
-        <img src="${esc(imageUrl)}" alt="Annotated Chart Screenshot" style="width:100%;display:block;" />
-        <svg class="hv-annotation-overlay" viewBox="0 0 100 100" preserveAspectRatio="none">
+      <div class="hv-annotation-stage" style="cursor:${opts.onOpenOriginal ? 'zoom-in' : 'default'};">
+        <div class="hv-img-status" data-img-loading="1">Loading chart screenshot...</div>
+        <img src="${esc(imageUrl)}" alt="Uploaded Chart Screenshot" style="width:100%; max-height:540px; object-fit:contain; display:none; margin:0 auto;" />
+        <svg class="hv-annotation-overlay" viewBox="0 0 100 100" preserveAspectRatio="none" style="display:none;">
           ${shapesSvg}
         </svg>
       </div>
       <div class="hv-micro-label" style="margin-top:8px;">
-        Note: Overlays reflect approximate image frame coordinates from AI Vision, not exact price ticks. Dashed borders = possible structure; solid = confirmed.
+        Note: Overlays reflect approximate image frame coordinates from Gemini Vision, not exact broker ticks. Dashed = possible; solid = confirmed.
       </div>`;
+
+    const stage = containerEl.querySelector('.hv-annotation-stage');
+    const img = stage.querySelector('img');
+    const svg = stage.querySelector('svg');
+    const loadingEl = stage.querySelector('[data-img-loading]');
+
+    img.addEventListener('load', () => {
+      loadingEl.style.display = 'none';
+      img.style.display = 'block';
+      if (visible.length) svg.style.display = 'block';
+    });
+    img.addEventListener('error', () => {
+      svg.style.display = 'none';
+      loadingEl.innerHTML = '<div style="color:var(--bearish);">Unable to load saved chart screenshot. You may still view the saved report or delete this record.</div>';
+    });
+
+    if (typeof opts.onOpenOriginal === 'function') {
+      stage.addEventListener('click', () => opts.onOpenOriginal(imageUrl));
+    }
   },
 };
 

@@ -30,6 +30,7 @@ function handle_ai_routes(string $method, string $route): bool
         $timeframe = Security::sanitizeText($_POST['timeframe'] ?? '1H', 16);
         $platform = Security::sanitizeText($_POST['chart_platform'] ?? 'TradingView', 32);
         $depth = Security::sanitizeText($_POST['analysis_depth'] ?? 'institutional', 32);
+        $userQuestion = Security::sanitizeText($_POST['user_question'] ?? '', 500);
 
         $storedFile = save_uploaded_chart($_FILES['chart_image'], $meta, $userId, $platform);
         $isTest = !empty($entitlement['is_test_record']);
@@ -43,47 +44,31 @@ function handle_ai_routes(string $method, string $route): bool
             $timeframe,
             $depth,
             $userId,
-            $isTest
+            $isTest,
+            $userQuestion
         );
 
         $validated = $aiResult['validated'];
+        $validated['user_question'] = $userQuestion;
         $status = ($validated['image_quality'] === 'insufficient') ? 'insufficient_image' : 'completed';
         $uuid = Security::uuidv4();
+        $billingMode = EntitlementService::mapAnalysisBillingMode((string)$entitlement['billing_mode']);
 
-        $analysisId = Database::insert(
-            'INSERT INTO ai_analyses
-             (uuid, user_id, analysis_type, market_code, instrument, timeframe, analysis_depth, primary_image_id, prompt_version_id, model_used, status, market_bias, tokens_input, tokens_output, estimated_cost_usd, billing_mode, is_test_record)
-             VALUES (?, ?, "single_chart", ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-            [
-                $uuid,
-                $userId,
-                $market,
-                $instrument,
-                $timeframe,
-                $depth,
-                $storedFile['image_id'],
-                $aiResult['prompt_version_id'],
-                $aiResult['model_used'],
-                $status,
-                hv_clamp_bias_col((string)$validated['market_bias']),
-                $aiResult['tokens_input'],
-                $aiResult['tokens_output'],
-                $aiResult['cost_usd'],
-                EntitlementService::mapAnalysisBillingMode((string)$entitlement['billing_mode']),
-                $isTest ? 1 : 0,
-            ]
-        );
-
-        Database::insert(
-            'INSERT INTO analysis_reports (analysis_id, structured_json, annotations_json, enabled_concepts_snapshot, raw_ai_response_sanitized)
-             VALUES (?, ?, ?, ?, ?)',
-            [
-                $analysisId,
-                json_encode($validated, JSON_UNESCAPED_UNICODE),
-                json_encode($validated['annotations'], JSON_UNESCAPED_UNICODE),
-                json_encode($aiResult['enabled_keys']),
-                $aiResult['raw_sanitized'],
-            ]
+        $analysisId = hv_store_single_analysis(
+            $uuid,
+            $userId,
+            $market,
+            $instrument,
+            $timeframe,
+            $depth,
+            $platform,
+            $userQuestion,
+            (int)$storedFile['image_id'],
+            $aiResult,
+            $validated,
+            $status,
+            $billingMode,
+            $isTest
         );
 
         // Consume First-Time Free / Credit ONLY when analysis succeeded with valid clear/unclear chart
@@ -94,6 +79,14 @@ function handle_ai_routes(string $method, string $route): bool
         Response::success([
             'analysis_uuid' => $uuid,
             'analysis_id' => $analysisId,
+            'market_code' => $market,
+            'instrument' => $instrument,
+            'timeframe' => $timeframe,
+            'chart_platform' => $platform,
+            'analysis_depth' => $depth,
+            'model_used' => $aiResult['model_used'],
+            'user_question' => $userQuestion,
+            'created_at' => gmdate('Y-m-d H:i:s'),
             'image_id' => $storedFile['image_id'],
             'image_url' => '/api/ai/image/' . $storedFile['image_id'],
             'status' => $status,
@@ -101,6 +94,95 @@ function handle_ai_routes(string $method, string $route): bool
             'report' => $validated,
             'updated_entitlement' => EntitlementService::evaluateFeatureAccess($user, 'ai_chart_analysis'),
         ], $status === 'insufficient_image' ? 'Image quality insufficient; no usage credit was consumed.' : 'Chart analysis completed.');
+    }
+
+    // --- Re-analyze Existing Chart Image (Creates a New Saved Report, Preserves Old Reports) ---
+    if (preg_match('#^ai/analyses/([a-f0-9\-]{36})/reanalyze$#i', $route, $m) && $method === 'POST') {
+        $user = Auth::requireUser();
+        Auth::verifyCsrf($user);
+        $userId = (int)$user['id'];
+        Security::enforceRateLimit('ai_chart_' . $userId, 20, 3600);
+
+        $entitlement = AccessControlService::enforce($user, 'ai_chart_analysis');
+
+        $orig = Database::fetchOne(
+            'SELECT a.*, u_img.stored_path, u_img.mime_type, u_img.chart_platform AS img_platform
+             FROM ai_analyses a
+             LEFT JOIN uploaded_images u_img ON u_img.id = a.primary_image_id AND u_img.user_id = a.user_id
+             WHERE a.uuid = ? AND a.user_id = ? LIMIT 1',
+            [$m[1], $userId]
+        );
+        if ($orig === null || empty($orig['primary_image_id']) || empty($orig['stored_path'])) {
+            Response::error('Original analysis or chart image not found.', 404, 'ANALYSIS_NOT_FOUND');
+        }
+        $absPath = UPLOAD_PATH . DIRECTORY_SEPARATOR . $orig['stored_path'];
+        if (!is_file($absPath) || !is_readable($absPath)) {
+            Response::error('Original chart image file is no longer available on disk.', 404, 'IMAGE_MISSING');
+        }
+
+        $body = Security::readJsonBody();
+        $depth = Security::sanitizeText((string)($body['analysis_depth'] ?? $orig['analysis_depth'] ?? 'institutional'), 32);
+        $userQuestion = Security::sanitizeText((string)($body['user_question'] ?? $orig['user_question'] ?? ''), 500);
+        $platform = Security::sanitizeText((string)($orig['img_platform'] ?? 'TradingView'), 32);
+        $isTest = !empty($entitlement['is_test_record']);
+
+        $aiResult = GeminiService::analyzeSingleChart(
+            $absPath,
+            (string)$orig['mime_type'],
+            (string)$orig['market_code'],
+            (string)$orig['instrument'],
+            (string)$orig['timeframe'],
+            $depth,
+            $userId,
+            $isTest,
+            $userQuestion
+        );
+
+        $validated = $aiResult['validated'];
+        $validated['user_question'] = $userQuestion;
+        $status = ($validated['image_quality'] === 'insufficient') ? 'insufficient_image' : 'completed';
+        $newUuid = Security::uuidv4();
+        $billingMode = EntitlementService::mapAnalysisBillingMode((string)$entitlement['billing_mode']);
+
+        $analysisId = hv_store_single_analysis(
+            $newUuid,
+            $userId,
+            (string)$orig['market_code'],
+            (string)$orig['instrument'],
+            (string)$orig['timeframe'],
+            $depth,
+            $platform,
+            $userQuestion,
+            (int)$orig['primary_image_id'],
+            $aiResult,
+            $validated,
+            $status,
+            $billingMode,
+            $isTest
+        );
+
+        if ($status === 'completed') {
+            EntitlementService::consumeAfterSuccess($user, $entitlement, 'ai_chart_analysis', $analysisId);
+        }
+
+        Response::success([
+            'analysis_uuid' => $newUuid,
+            'analysis_id' => $analysisId,
+            'market_code' => $orig['market_code'],
+            'instrument' => $orig['instrument'],
+            'timeframe' => $orig['timeframe'],
+            'chart_platform' => $platform,
+            'analysis_depth' => $depth,
+            'model_used' => $aiResult['model_used'],
+            'user_question' => $userQuestion,
+            'created_at' => gmdate('Y-m-d H:i:s'),
+            'image_id' => (int)$orig['primary_image_id'],
+            'image_url' => '/api/ai/image/' . (int)$orig['primary_image_id'],
+            'status' => $status,
+            'billing_mode' => $entitlement['billing_mode'],
+            'report' => $validated,
+            'updated_entitlement' => EntitlementService::evaluateFeatureAccess($user, 'ai_chart_analysis'),
+        ], 'New analysis saved without modifying previous report.');
     }
 
     // --- Multi-Timeframe Analysis ---
@@ -198,10 +280,12 @@ function handle_ai_routes(string $method, string $route): bool
         $user = Auth::requireUser();
         AccessControlService::enforce($user, 'analysis_history');
         $rows = Database::fetchAll(
-            'SELECT a.id, a.uuid, a.analysis_type, a.market_code, a.instrument, a.timeframe, a.status,
-                    a.market_bias, a.billing_mode, a.is_bookmarked, a.primary_image_id, a.created_at,
+            'SELECT a.id, a.uuid, a.analysis_type, a.market_code, a.instrument, a.timeframe, a.analysis_depth,
+                    a.model_used, a.status, a.market_bias, a.billing_mode, a.is_bookmarked, a.primary_image_id, a.created_at,
+                    u_img.chart_platform,
                     r.structured_json, r.annotations_json, r.mtf_breakdown_json
              FROM ai_analyses a
+             LEFT JOIN uploaded_images u_img ON u_img.id = a.primary_image_id AND u_img.user_id = a.user_id
              LEFT JOIN analysis_reports r ON r.analysis_id = a.id
              WHERE a.user_id = ?
              ORDER BY a.id DESC LIMIT 50',
@@ -212,6 +296,7 @@ function handle_ai_routes(string $method, string $route): bool
             $row['annotations'] = json_decode((string)$row['annotations_json'], true);
             $row['mtf_breakdown'] = json_decode((string)$row['mtf_breakdown_json'], true);
             $row['image_url'] = $row['primary_image_id'] ? '/api/ai/image/' . $row['primary_image_id'] : null;
+            $row['user_question'] = (string)($row['user_question'] ?? ($row['report']['user_question'] ?? ''));
             unset($row['structured_json'], $row['annotations_json'], $row['mtf_breakdown_json']);
         }
         Response::success($rows);
@@ -221,10 +306,10 @@ function handle_ai_routes(string $method, string $route): bool
         $user = Auth::requireUser();
         AccessControlService::enforce($user, 'analysis_history');
         $row = Database::fetchOne(
-            'SELECT a.id, a.uuid, a.analysis_type, a.market_code, a.instrument, a.timeframe, a.status,
-                    a.market_bias, a.billing_mode, a.is_bookmarked, a.primary_image_id, a.created_at,
+            'SELECT a.*, u_img.chart_platform AS img_platform,
                     r.structured_json, r.annotations_json, r.mtf_breakdown_json
              FROM ai_analyses a
+             LEFT JOIN uploaded_images u_img ON u_img.id = a.primary_image_id AND u_img.user_id = a.user_id
              LEFT JOIN analysis_reports r ON r.analysis_id = a.id
              WHERE a.uuid = ? AND a.user_id = ?
              LIMIT 1',
@@ -233,11 +318,23 @@ function handle_ai_routes(string $method, string $route): bool
         if ($row === null) {
             Response::error('Analysis report not found.', 404, 'ANALYSIS_NOT_FOUND');
         }
+        $row['analysis_uuid'] = $row['uuid'];
+        $row['chart_platform'] = $row['chart_platform'] ?? $row['img_platform'] ?? 'TradingView';
         $row['report'] = json_decode((string)$row['structured_json'], true);
         $row['annotations'] = json_decode((string)$row['annotations_json'], true);
-        $row['mtf_breakdown'] = json_decode((string)$row['mtf_breakdown_json'], true);
+        $mtf = json_decode((string)$row['mtf_breakdown_json'], true);
+        if (is_array($mtf)) {
+            foreach ($mtf as &$tfItem) {
+                if (is_array($tfItem) && !empty($tfItem['image_id'])) {
+                    $tfItem['image_url'] = '/api/ai/image/' . (int)$tfItem['image_id'];
+                }
+            }
+            unset($tfItem);
+        }
+        $row['mtf_breakdown'] = $mtf;
         $row['image_url'] = $row['primary_image_id'] ? '/api/ai/image/' . $row['primary_image_id'] : null;
-        unset($row['structured_json'], $row['annotations_json'], $row['mtf_breakdown_json']);
+        $row['user_question'] = (string)($row['user_question'] ?? ($row['report']['user_question'] ?? ''));
+        unset($row['structured_json'], $row['annotations_json'], $row['mtf_breakdown_json'], $row['img_platform']);
 
         $thread = Database::fetchOne(
             'SELECT id, uuid FROM assistant_threads WHERE linked_analysis_id = ? AND user_id = ? ORDER BY updated_at DESC LIMIT 1',
@@ -450,6 +547,113 @@ function handle_ai_routes(string $method, string $route): bool
     }
 
     return false;
+}
+
+function hv_ai_has_question_cols(): bool
+{
+    static $hasCols = null;
+    if ($hasCols !== null) {
+        return $hasCols;
+    }
+    try {
+        $col = Database::fetchOne('SHOW COLUMNS FROM ai_analyses LIKE "user_question"');
+        $hasCols = ($col !== null);
+    } catch (Throwable) {
+        $hasCols = false;
+    }
+    return $hasCols;
+}
+
+function hv_store_single_analysis(
+    string $uuid,
+    int $userId,
+    string $market,
+    string $instrument,
+    string $timeframe,
+    string $depth,
+    string $platform,
+    string $userQuestion,
+    int $imageId,
+    array $aiResult,
+    array $validated,
+    string $status,
+    string $billingMode,
+    bool $isTest
+): int {
+    $validated['meta'] = [
+        'market_code' => $market,
+        'instrument' => $instrument,
+        'timeframe' => $timeframe,
+        'chart_platform' => $platform,
+        'analysis_depth' => $depth,
+        'model_used' => $aiResult['model_used'],
+    ];
+
+    if (hv_ai_has_question_cols()) {
+        $analysisId = Database::insert(
+            'INSERT INTO ai_analyses
+             (uuid, user_id, analysis_type, market_code, instrument, timeframe, analysis_depth, user_question, chart_platform, primary_image_id, prompt_version_id, model_used, status, market_bias, tokens_input, tokens_output, estimated_cost_usd, billing_mode, is_test_record)
+             VALUES (?, ?, "single_chart", ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+            [
+                $uuid,
+                $userId,
+                $market,
+                $instrument,
+                $timeframe,
+                $depth,
+                $userQuestion !== '' ? $userQuestion : null,
+                $platform,
+                $imageId,
+                $aiResult['prompt_version_id'],
+                $aiResult['model_used'],
+                $status,
+                hv_clamp_bias_col((string)$validated['market_bias']),
+                $aiResult['tokens_input'],
+                $aiResult['tokens_output'],
+                $aiResult['cost_usd'],
+                $billingMode,
+                $isTest ? 1 : 0,
+            ]
+        );
+    } else {
+        $analysisId = Database::insert(
+            'INSERT INTO ai_analyses
+             (uuid, user_id, analysis_type, market_code, instrument, timeframe, analysis_depth, primary_image_id, prompt_version_id, model_used, status, market_bias, tokens_input, tokens_output, estimated_cost_usd, billing_mode, is_test_record)
+             VALUES (?, ?, "single_chart", ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+            [
+                $uuid,
+                $userId,
+                $market,
+                $instrument,
+                $timeframe,
+                $depth,
+                $imageId,
+                $aiResult['prompt_version_id'],
+                $aiResult['model_used'],
+                $status,
+                hv_clamp_bias_col((string)$validated['market_bias']),
+                $aiResult['tokens_input'],
+                $aiResult['tokens_output'],
+                $aiResult['cost_usd'],
+                $billingMode,
+                $isTest ? 1 : 0,
+            ]
+        );
+    }
+
+    Database::insert(
+        'INSERT INTO analysis_reports (analysis_id, structured_json, annotations_json, enabled_concepts_snapshot, raw_ai_response_sanitized)
+         VALUES (?, ?, ?, ?, ?)',
+        [
+            $analysisId,
+            json_encode($validated, JSON_UNESCAPED_UNICODE),
+            json_encode($validated['annotations'], JSON_UNESCAPED_UNICODE),
+            json_encode($aiResult['enabled_keys']),
+            json_encode($validated, JSON_UNESCAPED_UNICODE),
+        ]
+    );
+
+    return $analysisId;
 }
 
 function hv_clamp_bias_col(string $bias): string

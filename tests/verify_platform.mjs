@@ -182,7 +182,7 @@ check('dashboard.js includes Chart Intelligence setup levels, inline follow-up Q
   const dash = fs.readFileSync(path.join(root, 'assets/js/dashboard.js'), 'utf8');
   assert.ok(dash.includes('rep-followup-form'));
   assert.ok(dash.includes('deleteAnalysis'));
-  assert.ok(dash.includes('Chart-Supported Setup Levels'));
+  assert.ok(dash.includes('5. Possible Trade Setup'));
 });
 
 console.log('\n6. Verifying Google OAuth 2.0 Integration & Safeguards...');
@@ -323,6 +323,29 @@ check('routes_ai.php & routes_auth.php integrate GeminiService while preserving 
   assert.ok(rAi.includes('GeminiService::analyzeMultiTimeframe'));
   assert.ok(rAi.includes('GeminiService::chatAssistant'));
   assert.ok(rAuth.includes('gemini_configured'));
+});
+
+console.log('\n9. Verifying Dashboard & Chart Intelligence UI/UX Upgrade...');
+check('Migration 005_chart_intelligence_upgrade.sql is strictly additive & MySQL 8.0+ compatible', () => {
+  const mig5 = fs.readFileSync(path.join(root, 'database/migrations/005_chart_intelligence_upgrade.sql'), 'utf8');
+  assert.ok(mig5.includes('INFORMATION_SCHEMA.COLUMNS') && mig5.includes('user_question') && mig5.includes('chart_platform'));
+  assert.ok(!/\b(DROP\s+TABLE|TRUNCATE\s+TABLE|DELETE\s+FROM)\b/i.test(mig5));
+});
+check('Backend supports user_question, reanalyze endpoint, ownership enforcement, and overview metrics', () => {
+  const rAi = fs.readFileSync(path.join(root, 'api/routes_ai.php'), 'utf8');
+  const rTr = fs.readFileSync(path.join(root, 'api/routes_trading.php'), 'utf8');
+  assert.ok(rAi.includes('reanalyze') && rAi.includes('hv_store_single_analysis') && rAi.includes('AND a.user_id = ?'));
+  assert.ok(rTr.includes('total_analyses') && rTr.includes('recent_activity'));
+});
+check('Dashboard JS implements full-width Chart Intelligence below input, clickable history, 6 report sections, and lightbox', () => {
+  const dash = fs.readFileSync(path.join(root, 'assets/js/dashboard.js'), 'utf8');
+  const ann = fs.readFileSync(path.join(root, 'assets/js/annotator.js'), 'utf8');
+  const css = fs.readFileSync(path.join(root, 'assets/css/theme.css'), 'utf8');
+  assert.ok(dash.includes('an-question') && dash.includes('an-result-panel'));
+  assert.ok(dash.includes('1. Market Overview') && dash.includes('6. Final AI Conclusion'));
+  assert.ok(dash.includes('openImageModal') && dash.includes('reanalyzeSavedReport') && dash.includes('hv-clickable-row'));
+  assert.ok(ann.includes('data-img-loading') && ann.includes('onOpenOriginal'));
+  assert.ok(css.includes('.hv-modal-backdrop') && css.includes('.hv-report-section'));
 });
 
 console.log(`\nALL ${passed} VERIFICATION CHECKS PASSED.`);

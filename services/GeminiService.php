@@ -239,7 +239,8 @@ class GeminiService
         string $timeframe,
         string $requestedDepth,
         ?int $userId = null,
-        bool $isTestRecord = false
+        bool $isTestRecord = false,
+        string $userQuestion = ''
     ): array {
         self::requireConfigured();
 
@@ -257,8 +258,10 @@ class GeminiService
         $enabledKeys = array_map(static fn($c) => $c['concept_key'], $enabledConcepts);
 
         $systemPrompt = self::buildChartSystemPrompt($inst, $enabledConcepts);
+        $cleanQuestion = Security::sanitizeText($userQuestion, 500);
+        $questionLine = $cleanQuestion !== '' ? ("\nUser Question: " . $cleanQuestion) : '';
         $userPrompt = sprintf(
-            "Analyze this uploaded chart screenshot.\nMarket: %s\nInstrument: %s\nTimeframe: %s\nAnalysis Depth: %s\n\n" .
+            "Analyze this uploaded chart screenshot.\nMarket: %s\nInstrument: %s\nTimeframe: %s\nAnalysis Depth: %s%s\n\n" .
             "Strictly analyze ONLY what is visually verifiable in this screenshot. Never invent prices, levels, indicators, or patterns. " .
             "Analyze visible market trend, market structure (HH/HL/LH/LL, BOS, CHoCH), support/resistance, Order Blocks, FVG, Liquidity (BSL/SSL), and candlestick patterns (limited strictly to enabled concepts).\n" .
             "Return strictly valid JSON with keys:\n" .
@@ -266,18 +269,24 @@ class GeminiService
             "- quality_note: string\n" .
             "- market_trend: 'UPTREND'|'DOWNTREND'|'RANGING'|'Not Identifiable from the uploaded chart.'\n" .
             "- market_bias: 'BULLISH'|'BEARISH'|'NEUTRAL'|'Not Identifiable from the uploaded chart.'\n" .
+            "- confidence: 'High'|'Moderate'|'Low'|'' (ONLY provide a level when structure & price clarity justify it; otherwise empty string '')\n" .
+            "- hh_hl_lh_ll: string (swing progression e.g. 'HH / HL bullish sequence' ONLY if clear, else '')\n" .
             "- market_structure_summary: string\n" .
             "- candlestick_observations: string\n" .
+            "- liquidity_analysis: {buy_side_liquidity, sell_side_liquidity, liquidity_sweeps} (set unsupported subfields to '')\n" .
             "- key_zones: array of {zone_type, price_or_region, rationale} ONLY if supported by the uploaded chart (empty array if none clear)\n" .
-            "- trade_plan: {possible_entry, stop_loss, take_profit, invalidation_note} — ONLY include specific price values when the price axis and setup structure are clearly visible on the chart; otherwise set each unsupported field to 'Not Identifiable from the uploaded chart.'\n" .
+            "- trade_plan: {direction ('LONG'|'SHORT'|'NEUTRAL'|''), possible_entry, stop_loss, take_profit, risk_reward, invalidation_note} — ONLY include specific price values when the price axis and setup structure are clearly visible on the chart; otherwise set each unsupported price field to 'Not Identifiable from the uploaded chart.'\n" .
             "- points_of_interest: array of concise strings\n" .
             "- concepts: object keyed strictly by enabled concept_keys: [%s]\n" .
             "- annotations: array of {concept_key, label, status ('confirmed'|'possible'), x_pct (0-100), y_pct (0-100), w_pct (0-100), h_pct (0-100), shape ('rect'|'line'|'pin'), color, explanation}\n" .
+            "- conclusion: concise 2-3 sentence summary of key takeaway and structural risk\n" .
+            "- question_answer: string (if a User Question was provided above, answer it strictly from visual chart evidence; otherwise empty string '')\n" .
             "- risk_note: string",
             $market,
             $instrument,
             $timeframe,
             $requestedDepth ?: $inst['analysis_depth'],
+            $questionLine,
             implode(', ', $enabledKeys)
         );
 
@@ -313,7 +322,7 @@ class GeminiService
             );
         }
 
-        $validated = self::validateAndFilterChartOutput($parsed, $enabledConcepts, (string)$inst['response_length']);
+        $validated = self::validateAndFilterChartOutput($parsed, $enabledConcepts, (string)$inst['response_length'], $cleanQuestion);
 
         return [
             'validated' => $validated,
@@ -954,7 +963,7 @@ class GeminiService
         ]);
     }
 
-    private static function validateAndFilterChartOutput(array $raw, array $enabledConcepts, string $responseLength): array
+    private static function validateAndFilterChartOutput(array $raw, array $enabledConcepts, string $responseLength, string $userQuestion = ''): array
     {
         $allowedMap = [];
         foreach ($enabledConcepts as $c) {
@@ -1015,6 +1024,9 @@ class GeminiService
 
         $fallbackLevel = 'Not Identifiable from the uploaded chart.';
         $rawPlan = is_array($raw['trade_plan'] ?? null) ? $raw['trade_plan'] : [];
+        $tradeDirection = $quality === 'insufficient'
+            ? ''
+            : Security::sanitizeText((string)($rawPlan['direction'] ?? ''), 24);
         $possibleEntry = $quality === 'insufficient'
             ? $fallbackLevel
             : Security::sanitizeText((string)($rawPlan['possible_entry'] ?? $raw['possible_entry'] ?? $fallbackLevel), 160);
@@ -1024,7 +1036,21 @@ class GeminiService
         $takeProfit = $quality === 'insufficient'
             ? $fallbackLevel
             : Security::sanitizeText((string)($rawPlan['take_profit'] ?? $raw['take_profit'] ?? $fallbackLevel), 160);
+        $riskReward = $quality === 'insufficient'
+            ? ''
+            : Security::sanitizeText((string)($rawPlan['risk_reward'] ?? ''), 48);
         $setupNotes = Security::sanitizeText((string)($rawPlan['invalidation_note'] ?? $raw['setup_notes'] ?? ''), 320);
+
+        $rawLiq = is_array($raw['liquidity_analysis'] ?? null) ? $raw['liquidity_analysis'] : [];
+        $bsl = ($quality !== 'insufficient' && isset($allowedMap['bsl']))
+            ? Security::sanitizeText((string)($rawLiq['buy_side_liquidity'] ?? ''), 240)
+            : '';
+        $ssl = ($quality !== 'insufficient' && isset($allowedMap['ssl']))
+            ? Security::sanitizeText((string)($rawLiq['sell_side_liquidity'] ?? ''), 240)
+            : '';
+        $sweeps = ($quality !== 'insufficient' && isset($allowedMap['liquidity_sweeps']))
+            ? Security::sanitizeText((string)($rawLiq['liquidity_sweeps'] ?? ''), 240)
+            : '';
 
         $keyZones = [];
         if ($quality !== 'insufficient' && is_array($raw['key_zones'] ?? null)) {
@@ -1057,13 +1083,25 @@ class GeminiService
             'quality_note' => Security::sanitizeText((string)($raw['quality_note'] ?? ''), 300),
             'market_trend' => Security::sanitizeText((string)($raw['market_trend'] ?? $fallbackLevel), 64) ?: $fallbackLevel,
             'market_bias' => Security::sanitizeText((string)($raw['market_bias'] ?? $fallbackLevel), 64) ?: $fallbackLevel,
+            'confidence' => $quality === 'insufficient' ? '' : Security::sanitizeText((string)($raw['confidence'] ?? ''), 32),
+            'hh_hl_lh_ll' => $quality === 'insufficient' ? '' : Security::sanitizeText((string)($raw['hh_hl_lh_ll'] ?? ''), 240),
             'market_structure_summary' => Security::sanitizeText((string)($raw['market_structure_summary'] ?? $fallbackLevel), 800) ?: $fallbackLevel,
             'candlestick_observations' => Security::sanitizeText((string)($raw['candlestick_observations'] ?? $fallbackLevel), 600) ?: $fallbackLevel,
+            'liquidity_analysis' => [
+                'buy_side_liquidity' => $bsl,
+                'sell_side_liquidity' => $ssl,
+                'liquidity_sweeps' => $sweeps,
+            ],
             'key_zones' => $keyZones,
+            'trade_direction' => $tradeDirection,
             'possible_entry' => $possibleEntry !== '' ? $possibleEntry : $fallbackLevel,
             'stop_loss' => $stopLoss !== '' ? $stopLoss : $fallbackLevel,
             'take_profit' => $takeProfit !== '' ? $takeProfit : $fallbackLevel,
+            'risk_reward' => $riskReward,
             'setup_notes' => $setupNotes,
+            'conclusion' => Security::sanitizeText((string)($raw['conclusion'] ?? ''), 600),
+            'user_question' => $userQuestion,
+            'question_answer' => $userQuestion !== '' ? Security::sanitizeText((string)($raw['question_answer'] ?? ''), 600) : '',
             'points_of_interest' => array_slice(array_map(static fn($p) => Security::sanitizeText((string)$p, 200), is_array($raw['points_of_interest'] ?? null) ? $raw['points_of_interest'] : []), 0, 8),
             'concepts' => $filteredConcepts,
             'annotations' => $filteredAnnotations,

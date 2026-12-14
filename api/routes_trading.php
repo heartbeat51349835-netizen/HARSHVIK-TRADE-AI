@@ -45,20 +45,56 @@ function handle_trading_routes(string $method, string $route): bool
         AccessControlService::enforce($user, 'user_dashboard');
         $uid = (int)$user['id'];
 
+        $totalAnalyses = (int)(Database::fetchOne('SELECT COUNT(*) AS c FROM ai_analyses WHERE user_id = ?', [$uid])['c'] ?? 0);
         $recentAnalyses = Database::fetchAll(
-            'SELECT uuid, analysis_type, market_code, instrument, timeframe, market_bias, status, created_at
-             FROM ai_analyses WHERE user_id = ? ORDER BY id DESC LIMIT 6',
+            'SELECT a.uuid, a.analysis_type, a.market_code, a.instrument, a.timeframe, a.analysis_depth,
+                    a.model_used, a.market_bias, a.status, a.primary_image_id, a.created_at
+             FROM ai_analyses a WHERE a.user_id = ? ORDER BY a.id DESC LIMIT 6',
             [$uid]
         );
+        foreach ($recentAnalyses as &$ra) {
+            $ra['image_url'] = !empty($ra['primary_image_id']) ? '/api/ai/image/' . (int)$ra['primary_image_id'] : null;
+        }
+        unset($ra);
+
         $watchlist = Database::fetchAll(
             'SELECT id, market_code, instrument, is_favourite FROM watchlists WHERE user_id = ? ORDER BY is_favourite DESC, id DESC LIMIT 8',
             [$uid]
         );
         $journalStats = compute_journal_stats($uid);
+        $recentTrades = Database::fetchAll(
+            'SELECT id, instrument, direction, timeframe, result, pnl_amount, traded_at
+             FROM trading_journals WHERE user_id = ? ORDER BY traded_at DESC, id DESC LIMIT 4',
+            [$uid]
+        );
+
+        $activity = [];
+        foreach (array_slice($recentAnalyses, 0, 4) as $ra) {
+            $activity[] = [
+                'kind' => 'analysis',
+                'uuid' => $ra['uuid'],
+                'title' => $ra['instrument'] . ' (' . $ra['timeframe'] . ') Chart Analysis',
+                'meta' => ($ra['market_bias'] ?: $ra['status']) . ' • ' . $ra['market_code'],
+                'timestamp' => $ra['created_at'],
+            ];
+        }
+        foreach ($recentTrades as $rt) {
+            $activity[] = [
+                'kind' => 'journal',
+                'title' => $rt['instrument'] . ' ' . $rt['direction'] . ' (' . $rt['result'] . ')',
+                'meta' => 'Timeframe ' . $rt['timeframe'] . ($rt['pnl_amount'] !== null ? ' • PnL ' . $rt['pnl_amount'] : ''),
+                'timestamp' => $rt['traded_at'],
+            ];
+        }
+        usort($activity, static fn(array $a, array $b): int => strcmp((string)$b['timestamp'], (string)$a['timestamp']));
+        $activity = array_slice($activity, 0, 6);
+
         $unreadNotifs = (int)(Database::fetchOne('SELECT COUNT(*) AS c FROM notifications WHERE user_id = ? AND is_read = 0', [$uid])['c'] ?? 0);
 
         Response::success([
+            'total_analyses' => $totalAnalyses,
             'recent_analyses' => $recentAnalyses,
+            'recent_activity' => $activity,
             'watchlist' => $watchlist,
             'journal_stats' => $journalStats,
             'unread_notifications' => $unreadNotifs,
