@@ -235,16 +235,27 @@ class AccessControlService
             [$featureKey]
         );
         if ($feature === null) {
-            return [
-                'allowed' => false,
-                'status' => 'LOCKED',
-                'billing_mode' => null,
-                'banner' => 'Feature is unavailable or not registered.',
-                'reason' => 'Feature key not found in features_catalog.',
-                'rule_source' => 'features_catalog',
-                'expires_at' => null,
-                'single_use_price_inr' => 0.0,
-            ];
+            if (in_array($featureKey, self::PASSIVE_FEATURES, true)) {
+                $feature = [
+                    'feature_key' => $featureKey,
+                    'name' => ucwords(str_replace('_', ' ', $featureKey)),
+                    'is_enabled' => 1,
+                    'single_use_price_inr' => 0.0,
+                    'promo_price_inr' => null,
+                    'first_use_free' => 1,
+                ];
+            } else {
+                return [
+                    'allowed' => false,
+                    'status' => 'LOCKED',
+                    'billing_mode' => null,
+                    'banner' => 'Feature is unavailable or not registered.',
+                    'reason' => 'Feature key not found in features_catalog.',
+                    'rule_source' => 'features_catalog',
+                    'expires_at' => null,
+                    'single_use_price_inr' => 0.0,
+                ];
+            }
         }
 
         $basePrice = (float)($feature['promo_price_inr'] ?? $feature['single_use_price_inr']);

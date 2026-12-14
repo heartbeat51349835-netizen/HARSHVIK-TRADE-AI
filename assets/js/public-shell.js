@@ -33,11 +33,12 @@
             const active = ('/' + path) === item.href || (path === '' && item.href === '/index.html');
             return `<a href="${item.href}" class="hv-nav-link ${active ? 'active' : ''}">${item.label}</a>`;
           }).join('')}
+          <a href="/register.html" id="hv-mobile-cta" class="hv-nav-link hv-mobile-only">Get Started</a>
         </nav>
 
         <div class="hv-topbar-actions">
           <a href="/login.html" id="hv-nav-login" class="btn btn-secondary btn-sm">Login</a>
-          <a href="/register.html" id="hv-nav-cta" class="btn btn-primary btn-sm">Get Started</a>
+          <a href="/register.html" id="hv-nav-cta" class="btn btn-primary btn-sm hv-hide-mobile">Get Started</a>
           <button type="button" class="btn btn-secondary btn-sm hv-mobile-toggle" onclick="document.getElementById('hv-pub-nav').classList.toggle('mobile-open')">Menu</button>
         </div>
       </header>
@@ -49,13 +50,18 @@
         if (res && res.success && res.data && res.data.authenticated) {
           const loginBtn = document.getElementById('hv-nav-login');
           const ctaBtn = document.getElementById('hv-nav-cta');
+          const mobileCta = document.getElementById('hv-mobile-cta');
           if (loginBtn) {
-            loginBtn.textContent = res.data.is_admin ? 'Admin Center' : 'Dashboard';
+            loginBtn.textContent = res.data.is_admin ? 'Admin' : 'Dashboard';
             loginBtn.href = res.data.is_admin ? '/admin/' : '/dashboard/';
           }
           if (ctaBtn) {
             ctaBtn.textContent = 'Chart Intelligence';
             ctaBtn.href = '/dashboard/#analyzer';
+          }
+          if (mobileCta) {
+            mobileCta.textContent = 'Chart Intelligence';
+            mobileCta.href = '/dashboard/#analyzer';
           }
         }
       })

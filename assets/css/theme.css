@@ -623,8 +623,17 @@ img {
   .hv-main { padding: 16px 14px 50px; }
 }
 
+.hv-mobile-only { display: none !important; }
+
 @media (max-width: 600px) {
-  .hv-topbar { padding: 0 14px; }
+  .hv-topbar { padding: 0 12px; gap: 8px; max-width: 100%; overflow-x: clip; }
+  .hv-brand { font-size: 13px; gap: 7px; flex-shrink: 1; min-width: 0; }
+  .hv-brand span:last-child { overflow: hidden; text-overflow: ellipsis; }
+  .hv-brand-mark { width: 24px; height: 24px; flex-shrink: 0; }
+  .hv-topbar-actions { gap: 6px; flex-shrink: 0; }
+  .hv-topbar-actions .btn-sm { padding: 5px 9px; font-size: 12px; min-height: 32px; }
+  .hv-hide-mobile { display: none !important; }
+  .hv-mobile-only { display: inline-flex !important; }
   .hv-container { padding: 0 14px; }
   .hv-grid-2, .hv-grid-3, .hv-grid-4 { grid-template-columns: 1fr; }
   .hv-card { padding: 15px; }
