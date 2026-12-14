@@ -29,6 +29,17 @@ if ($providedToken === '' || !hash_equals(HV_DIAG_TEMP_TOKEN, $providedToken)) {
 require_once dirname(__DIR__) . '/config/config.php';
 $config = hv_config();
 $meta = hv_env_meta();
+
+if (($_GET['check'] ?? '') === 'gemini') {
+    require_once ROOT_PATH . '/core/Database.php';
+    require_once ROOT_PATH . '/core/Response.php';
+    require_once ROOT_PATH . '/core/Security.php';
+    require_once ROOT_PATH . '/services/GeminiService.php';
+    $diagResult = GeminiService::runLiveDiagnostic(ROOT_PATH . '/assets/images/ai-vision-scan.jpg');
+    echo json_encode($diagResult, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES);
+    exit;
+}
+
 $dotenv = $GLOBALS['__hv_dotenv'] ?? [];
 $db = $config['db'];
 

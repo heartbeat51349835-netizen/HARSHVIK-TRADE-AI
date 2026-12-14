@@ -308,10 +308,10 @@ check('config/config.php & .env.example read GEMINI_API_KEY securely without exp
 });
 check('GeminiService uses Gemini Flash multimodal vision, x-goog-api-key header, and proper error handling', () => {
   const gSvc = fs.readFileSync(path.join(root, 'services/GeminiService.php'), 'utf8');
-  assert.ok(gSvc.includes('gemini-2.5-flash'));
+  assert.ok(gSvc.includes('gemini-3.5-flash-lite') && gSvc.includes('listAvailableModels'));
   assert.ok(gSvc.includes('inline_data') && gSvc.includes('mime_type'));
   assert.ok(gSvc.includes('x-goog-api-key: '));
-  assert.ok(gSvc.includes('GEMINI_NOT_CONFIGURED') && gSvc.includes('GEMINI_INVALID_KEY') && gSvc.includes('GEMINI_QUOTA_EXCEEDED'));
+  assert.ok(gSvc.includes('GEMINI_NOT_CONFIGURED') && gSvc.includes('GEMINI_INVALID_KEY') && gSvc.includes('GEMINI_PERMISSION_DENIED') && gSvc.includes('GEMINI_QUOTA_EXCEEDED'));
   assert.ok(gSvc.includes('validateAndFilterChartOutput'));
 });
 check('routes_ai.php & routes_auth.php integrate GeminiService while preserving auth & free mode', () => {

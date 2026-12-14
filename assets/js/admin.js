@@ -134,7 +134,8 @@ const HVAdmin = {
     const main = document.getElementById('adm-main');
     const res = await HVApi.get('admin/ai-config');
     const c = res.data.config;
-    const activeGemini = c.resolved_gemini_model || (String(c.openai_model || '').startsWith('gemini-') ? c.openai_model : 'gemini-2.5-flash');
+    const activeGemini = c.resolved_gemini_model || (String(c.openai_model || '').startsWith('gemini-') ? c.openai_model : 'gemini-3.5-flash-lite');
+    const modelOptions = Array.from(new Set([activeGemini, ...(Array.isArray(c.available_gemini_models) ? c.available_gemini_models : []), 'gemini-3.5-flash-lite', 'gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-2.0-flash'].filter(Boolean)));
     main.innerHTML = `
       <h1 style="margin:0 0 8px; font-size:24px;">AI Configuration, System Instructions & Rules</h1>
       <p style="color:var(--text-secondary); margin:0 0 16px;">Changes save directly to MySQL, govern every live Google Gemini Vision call immediately, and archive a new Prompt Version.</p>
@@ -143,7 +144,7 @@ const HVAdmin = {
         <form id="ai-cfg-form" style="display:flex; flex-direction:column; gap:14px;">
           <div class="hv-grid-4">
             <div class="hv-field"><label class="hv-micro-label">Methodology Name</label><input id="ai-meth" class="hv-input" value="${HVApi.escapeHtml(c.methodology_name)}" /></div>
-            <div class="hv-field"><label class="hv-micro-label">Gemini Vision Model</label><select id="ai-model" class="hv-select"><option value="gemini-2.5-flash" ${activeGemini === 'gemini-2.5-flash' ? 'selected' : ''}>gemini-2.5-flash</option><option value="gemini-2.5-flash-lite" ${activeGemini === 'gemini-2.5-flash-lite' ? 'selected' : ''}>gemini-2.5-flash-lite</option><option value="gemini-2.0-flash" ${activeGemini === 'gemini-2.0-flash' ? 'selected' : ''}>gemini-2.0-flash</option></select></div>
+            <div class="hv-field"><label class="hv-micro-label">Gemini Vision Model</label><select id="ai-model" class="hv-select">${modelOptions.map(m => `<option value="${HVApi.escapeHtml(m)}" ${activeGemini === m ? 'selected' : ''}>${HVApi.escapeHtml(m)}</option>`).join('')}</select></div>
             <div class="hv-field"><label class="hv-micro-label">Response Length</label><select id="ai-len" class="hv-select"><option ${c.response_length === 'concise' ? 'selected' : ''}>concise</option><option ${c.response_length === 'standard' ? 'selected' : ''}>standard</option><option ${c.response_length === 'detailed' ? 'selected' : ''}>detailed</option></select></div>
             <div class="hv-field"><label class="hv-micro-label">Language</label><input id="ai-lang" class="hv-input" value="${HVApi.escapeHtml(c.ai_language)}" /></div>
           </div>

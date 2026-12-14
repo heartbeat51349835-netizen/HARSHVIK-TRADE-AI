@@ -1,16 +1,29 @@
 <?php
 /**
  * HARSHVIK GROUP - Google Gemini Vision SMC/ICT Analysis & Assistant Engine
- * Strictly enforces Administrator System Instructions, Enabled Concepts,
- * Output Length, Server-Side Key Protection, and Anti-Hallucination rules.
+ * Dynamically verifies available Gemini Flash models via ListModels,
+ * strictly enforces Administrator System Instructions & Enabled Concepts,
+ * protects GEMINI_API_KEY server-side, and enforces Anti-Hallucination rules.
  */
 
 declare(strict_types=1);
 
 class GeminiService
 {
-    private const FALLBACK_MODEL = 'gemini-2.5-flash';
-    private const LEGACY_FALLBACK_MODEL = 'gemini-2.0-flash';
+    private const DEFAULT_PREFERRED_MODEL = 'gemini-3.5-flash-lite';
+    private const MODEL_CACHE_TTL_SECONDS = 3600;
+    private static bool $throwInsteadOfExit = false;
+
+    private const MODEL_PRIORITY = [
+        'gemini-3.5-flash-lite' => 1000,
+        'gemini-3.5-flash' => 950,
+        'gemini-3-flash-preview' => 900,
+        'gemini-3-flash' => 890,
+        'gemini-2.5-flash-lite' => 850,
+        'gemini-2.5-flash' => 840,
+        'gemini-2.0-flash-lite' => 750,
+        'gemini-2.0-flash' => 740,
+    ];
 
     public static function isConfigured(): bool
     {
@@ -43,20 +56,174 @@ class GeminiService
         ];
     }
 
-    public static function resolveModel(?string $configuredModel = null): string
+    /**
+     * Query Gemini API ListModels (with short local cache) and return verified
+     * generateContent + image-capable models in preference order.
+     */
+    public static function listAvailableModels(bool $forceRefresh = false): array
     {
         require_once dirname(__DIR__) . '/config/config.php';
-        $defaultModel = trim((string)(hv_config()['gemini']['default_model'] ?? self::FALLBACK_MODEL));
-        if ($defaultModel === '' || !preg_match('/^gemini-[a-z0-9.\-]+$/i', $defaultModel)) {
-            $defaultModel = self::FALLBACK_MODEL;
+        $config = hv_config();
+        $apiKey = (string)$config['gemini']['api_key'];
+        $baseUrl = (string)$config['gemini']['base_url'];
+
+        if ($apiKey === '') {
+            return [
+                'ok' => false,
+                'http_code' => 0,
+                'curl_error' => '',
+                'decoded' => null,
+                'all_models' => [],
+                'compatible_models' => [],
+                'preferred_model' => null,
+                'from_cache' => false,
+            ];
         }
 
-        $candidate = trim((string)$configuredModel);
-        if ($candidate !== '' && preg_match('/^gemini-[a-z0-9.\-]+$/i', $candidate)) {
-            return $candidate;
+        $cacheFile = defined('LOG_PATH')
+            ? LOG_PATH . DIRECTORY_SEPARATOR . 'gemini_models_cache.json'
+            : dirname(__DIR__) . '/storage/logs/gemini_models_cache.json';
+
+        if (!$forceRefresh && is_file($cacheFile) && is_readable($cacheFile)) {
+            $rawCache = @file_get_contents($cacheFile);
+            $cached = is_string($rawCache) ? json_decode($rawCache, true) : null;
+            if (
+                is_array($cached)
+                && isset($cached['cached_at'], $cached['compatible_models'])
+                && is_array($cached['compatible_models'])
+                && !empty($cached['compatible_models'])
+                && (time() - (int)$cached['cached_at']) < self::MODEL_CACHE_TTL_SECONDS
+            ) {
+                return [
+                    'ok' => true,
+                    'http_code' => 200,
+                    'curl_error' => '',
+                    'decoded' => null,
+                    'all_models' => $cached['all_models'] ?? $cached['compatible_models'],
+                    'compatible_models' => $cached['compatible_models'],
+                    'preferred_model' => $cached['compatible_models'][0] ?? null,
+                    'from_cache' => true,
+                ];
+            }
         }
 
-        return $defaultModel;
+        $url = $baseUrl . '/models?pageSize=100';
+        $ch = curl_init($url);
+        curl_setopt_array($ch, [
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_HTTPGET => true,
+            CURLOPT_CONNECTTIMEOUT => 15,
+            CURLOPT_TIMEOUT => 20,
+            CURLOPT_HTTPHEADER => [
+                'x-goog-api-key: ' . $apiKey,
+            ],
+        ]);
+
+        $resp = curl_exec($ch);
+        $httpCode = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        $curlErr = curl_error($ch);
+        curl_close($ch);
+
+        $decoded = is_string($resp) ? json_decode($resp, true) : null;
+        if ($curlErr !== '' || $httpCode < 200 || $httpCode >= 300 || !is_array($decoded)) {
+            return [
+                'ok' => false,
+                'http_code' => $httpCode,
+                'curl_error' => $curlErr,
+                'decoded' => is_array($decoded) ? $decoded : null,
+                'all_models' => [],
+                'compatible_models' => [],
+                'preferred_model' => null,
+                'from_cache' => false,
+            ];
+        }
+
+        $allIds = [];
+        $compatible = [];
+        foreach ((array)($decoded['models'] ?? []) as $item) {
+            if (!is_array($item) || empty($item['name'])) {
+                continue;
+            }
+            $id = preg_replace('#^models/#', '', (string)$item['name']);
+            if (!is_string($id) || $id === '') {
+                continue;
+            }
+            $methods = array_map('strval', (array)($item['supportedGenerationMethods'] ?? []));
+            $allIds[] = $id;
+            if (in_array('generateContent', $methods, true) && self::isVisionCompatibleGeminiModel($id)) {
+                $compatible[] = $id;
+            }
+        }
+
+        usort($compatible, static function (string $a, string $b): int {
+            $diff = self::rankModelCandidate($b) <=> self::rankModelCandidate($a);
+            return $diff !== 0 ? $diff : strcmp($a, $b);
+        });
+        $compatible = array_values(array_unique($compatible));
+
+        if (!empty($compatible)) {
+            $cacheDir = dirname($cacheFile);
+            if (!is_dir($cacheDir)) {
+                @mkdir($cacheDir, 0755, true);
+            }
+            @file_put_contents($cacheFile, json_encode([
+                'cached_at' => time(),
+                'all_models' => $allIds,
+                'compatible_models' => $compatible,
+            ], JSON_UNESCAPED_SLASHES));
+        }
+
+        return [
+            'ok' => true,
+            'http_code' => $httpCode,
+            'curl_error' => '',
+            'decoded' => null,
+            'all_models' => $allIds,
+            'compatible_models' => $compatible,
+            'preferred_model' => $compatible[0] ?? null,
+            'from_cache' => false,
+        ];
+    }
+
+    public static function resolveModel(?string $configuredModel = null, bool $forceRefresh = false): string
+    {
+        require_once dirname(__DIR__) . '/config/config.php';
+        $envModel = trim((string)(hv_config()['gemini']['default_model'] ?? ''));
+        $adminModel = trim((string)$configuredModel);
+        $explicitModel = self::sanitizeModelId($adminModel) ?? self::sanitizeModelId($envModel);
+
+        $listed = self::listAvailableModels($forceRefresh);
+        if (!$listed['ok']) {
+            if ($listed['curl_error'] !== '') {
+                self::abortWith('Unable to connect to Google Gemini service while verifying models.', 502, 'GEMINI_CONNECTION_ERROR');
+            }
+            if (in_array((int)$listed['http_code'], [400, 401, 403, 429], true)) {
+                self::handleApiError((int)$listed['http_code'], $listed['decoded'], 'ListModels');
+            }
+            return $explicitModel ?? self::DEFAULT_PREFERRED_MODEL;
+        }
+
+        $compatible = $listed['compatible_models'];
+        if (empty($compatible)) {
+            self::abortWith(
+                'No Gemini model supporting image input and generateContent is enabled for this API key.',
+                502,
+                'GEMINI_MODEL_UNAVAILABLE'
+            );
+        }
+
+        // Prefer gemini-3.5-flash-lite explicitly when available if no overriding compatible model is locked
+        if (in_array(self::DEFAULT_PREFERRED_MODEL, $compatible, true)) {
+            if ($explicitModel === null || $explicitModel === self::DEFAULT_PREFERRED_MODEL || !in_array($explicitModel, $compatible, true)) {
+                return self::DEFAULT_PREFERRED_MODEL;
+            }
+        }
+
+        if ($explicitModel !== null && in_array($explicitModel, $compatible, true)) {
+            return $explicitModel;
+        }
+
+        return $compatible[0];
     }
 
     /**
@@ -69,7 +236,7 @@ class GeminiService
         string $instrument,
         string $timeframe,
         string $requestedDepth,
-        int $userId,
+        ?int $userId = null,
         bool $isTestRecord = false
     ): array {
         self::requireConfigured();
@@ -136,7 +303,7 @@ class GeminiService
         $resp = self::executeModelCall($model, $payload, $userId, 'ai_chart_analysis', $isTestRecord);
         $parsed = self::decodeJsonContent($resp['text']);
         if ($parsed === null) {
-            Response::error('Gemini returned malformed structured output; please retry with a clear chart screenshot.', 502, 'GEMINI_INVALID_JSON');
+            self::abortWith('Gemini returned malformed structured output; please retry with a clear chart screenshot.', 502, 'GEMINI_INVALID_JSON');
         }
 
         $validated = self::validateAndFilterChartOutput($parsed, $enabledConcepts, (string)$inst['response_length']);
@@ -294,6 +461,169 @@ class GeminiService
         ];
     }
 
+    /**
+     * Live server-side verification helper (ListModels + real chart image generateContent).
+     * Never exposes API keys or alters customer/user tables.
+     */
+    public static function runLiveDiagnostic(string $sampleImagePath): array
+    {
+        if (!self::isConfigured()) {
+            return [
+                'configured' => false,
+                'error' => 'GEMINI_API_KEY is missing or empty in server .env.',
+            ];
+        }
+
+        $list = self::listAvailableModels(true);
+        $diag = [
+            'configured' => true,
+            'list_models_ok' => (bool)$list['ok'],
+            'list_models_http_code' => (int)$list['http_code'],
+            'preferred_preference' => self::DEFAULT_PREFERRED_MODEL,
+            'has_preferred_35_flash_lite' => in_array(self::DEFAULT_PREFERRED_MODEL, (array)$list['compatible_models'], true),
+            'compatible_models' => $list['compatible_models'],
+            'total_models_returned' => count((array)$list['all_models']),
+        ];
+
+        if (!$list['ok']) {
+            $errObj = is_array($list['decoded']['error'] ?? null) ? $list['decoded']['error'] : [];
+            $diag['list_models_error'] = [
+                'curl_error' => $list['curl_error'],
+                'status' => $errObj['status'] ?? '',
+                'message' => self::redactKeyFromMessage((string)($errObj['message'] ?? '')),
+            ];
+            return $diag;
+        }
+
+        if (empty($list['compatible_models'])) {
+            $diag['error'] = 'No generateContent vision-compatible Gemini model available for this API key.';
+            return $diag;
+        }
+
+        if (!is_file($sampleImagePath) || !is_readable($sampleImagePath)) {
+            $diag['error'] = 'Sample chart image not found on disk.';
+            return $diag;
+        }
+
+        $selectedModel = self::resolveModel(null, false);
+        $diag['selected_model'] = $selectedModel;
+
+        $startMs = (int)(microtime(true) * 1000);
+        self::$throwInsteadOfExit = true;
+        try {
+            $analysis = self::analyzeSingleChart(
+                $sampleImagePath,
+                'image/jpeg',
+                'FOREX',
+                'EURUSD',
+                '1H',
+                'institutional',
+                null,
+                true
+            );
+            $rep = $analysis['validated'];
+            $diag['live_image_analysis_ok'] = true;
+            $diag['latency_ms'] = max(0, (int)(microtime(true) * 1000) - $startMs);
+            $diag['model_used'] = $analysis['model_used'];
+            $diag['tokens_input'] = $analysis['tokens_input'];
+            $diag['tokens_output'] = $analysis['tokens_output'];
+            $diag['sample_output'] = [
+                'image_quality' => $rep['image_quality'],
+                'market_trend' => $rep['market_trend'],
+                'market_bias' => $rep['market_bias'],
+                'structure_summary_preview' => mb_substr((string)$rep['market_structure_summary'], 0, 180),
+                'key_zones_count' => count((array)$rep['key_zones']),
+                'concepts_count' => count((array)$rep['concepts']),
+                'annotations_count' => count((array)$rep['annotations']),
+            ];
+        } catch (Throwable $e) {
+            $diag['live_image_analysis_ok'] = false;
+            $diag['exception'] = self::redactKeyFromMessage($e->getMessage());
+        } finally {
+            self::$throwInsteadOfExit = false;
+        }
+
+        return $diag;
+    }
+
+    private static function isVisionCompatibleGeminiModel(string $id): bool
+    {
+        $lower = strtolower($id);
+        if (!str_starts_with($lower, 'gemini-')) {
+            return false;
+        }
+        foreach ([
+            'embedding',
+            'imagen',
+            'veo',
+            'aqa',
+            'tts',
+            'audio',
+            'robotics',
+            'computer-use',
+            'live',
+            'customtools',
+            'deep-research',
+            'bison',
+        ] as $excluded) {
+            if (str_contains($lower, $excluded)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static function rankModelCandidate(string $id): int
+    {
+        $lower = strtolower($id);
+        $score = self::MODEL_PRIORITY[$lower] ?? 0;
+
+        if ($score === 0) {
+            if (str_contains($lower, 'gemini-3.5-flash-lite')) {
+                $score = 940;
+            } elseif (str_contains($lower, 'gemini-3.5-flash')) {
+                $score = 920;
+            } elseif (str_contains($lower, 'gemini-3') && str_contains($lower, 'flash-lite')) {
+                $score = 880;
+            } elseif (str_contains($lower, 'gemini-3') && str_contains($lower, 'flash')) {
+                $score = 870;
+            } elseif (str_contains($lower, 'gemini-2.5-flash-lite')) {
+                $score = 830;
+            } elseif (str_contains($lower, 'gemini-2.5-flash')) {
+                $score = 820;
+            } elseif (str_contains($lower, 'gemini-2.0-flash-lite')) {
+                $score = 730;
+            } elseif (str_contains($lower, 'gemini-2.0-flash')) {
+                $score = 720;
+            } elseif (str_contains($lower, 'flash-lite')) {
+                $score = 620;
+            } elseif (str_contains($lower, 'flash')) {
+                $score = 580;
+            } elseif (str_contains($lower, 'pro')) {
+                $score = 400;
+            } else {
+                $score = 300;
+            }
+        }
+
+        if (str_contains($lower, 'exp') || str_contains($lower, 'preview') && !isset(self::MODEL_PRIORITY[$lower])) {
+            $score -= 15;
+        }
+        if (str_contains($lower, '-latest')) {
+            $score -= 5;
+        }
+        return $score;
+    }
+
+    private static function sanitizeModelId(string $candidate): ?string
+    {
+        $clean = trim(preg_replace('#^models/#', '', trim($candidate)));
+        if ($clean === '' || !preg_match('/^gemini-[a-z0-9.\-]+$/i', $clean)) {
+            return null;
+        }
+        return $clean;
+    }
+
     private static function requireConfigured(): void
     {
         if (!self::isConfigured()) {
@@ -331,29 +661,50 @@ class GeminiService
     private static function executeModelCall(
         string $model,
         array $payload,
-        int $userId,
+        ?int $userId,
         string $featureKey,
         bool $isTestRecord
     ): array {
         $startMs = (int)(microtime(true) * 1000);
         $activeModel = $model;
 
-        // Disable reasoning budget when expecting JSON on 2.5 Flash so thinking tokens do not truncate output
         $attemptPayload = self::withModelConfig($payload, $activeModel);
         $result = self::sendGeminiRequest($activeModel, $attemptPayload);
 
-        if ($result['http_code'] === 404 && $activeModel !== self::LEGACY_FALLBACK_MODEL) {
-            $activeModel = self::LEGACY_FALLBACK_MODEL;
-            $attemptPayload = self::withModelConfig($payload, $activeModel);
+        // Retry once without thinkingConfig if model rejected thinkingConfig argument
+        if (
+            $result['http_code'] === 400
+            && isset($attemptPayload['generationConfig']['thinkingConfig'])
+            && str_contains(strtolower((string)($result['decoded']['error']['message'] ?? '')), 'thinking')
+        ) {
+            unset($attemptPayload['generationConfig']['thinkingConfig']);
             $result = self::sendGeminiRequest($activeModel, $attemptPayload);
+        }
+
+        // If model was unavailable (404/NOT_FOUND), refresh ListModels and try verified compatible models
+        if ($result['http_code'] === 404) {
+            $refreshed = self::listAvailableModels(true);
+            if ($refreshed['ok'] && !empty($refreshed['compatible_models'])) {
+                foreach (array_slice($refreshed['compatible_models'], 0, 4) as $candidate) {
+                    if ($candidate === $activeModel) {
+                        continue;
+                    }
+                    $activeModel = $candidate;
+                    $attemptPayload = self::withModelConfig($payload, $activeModel);
+                    $result = self::sendGeminiRequest($activeModel, $attemptPayload);
+                    if ($result['http_code'] !== 404) {
+                        break;
+                    }
+                }
+            }
         }
 
         $latencyMs = max(0, (int)(microtime(true) * 1000) - $startMs);
 
         if ($result['curl_error'] !== '') {
             self::logUsage($userId, $featureKey, $activeModel, 0, 0, 0.0, $latencyMs, 'error', $isTestRecord);
-            error_log('[HARSHVIK_GEMINI] cURL error on model=' . $activeModel . ': ' . $result['curl_error']);
-            Response::error('Unable to connect to Google Gemini service. Please try again shortly.', 502, 'GEMINI_CONNECTION_ERROR');
+            error_log('[HARSHVIK_GEMINI] cURL error on model=' . $activeModel . ': ' . self::redactKeyFromMessage($result['curl_error']));
+            self::abortWith('Unable to connect to Google Gemini service. Please try again shortly.', 502, 'GEMINI_CONNECTION_ERROR');
         }
 
         $httpCode = $result['http_code'];
@@ -380,9 +731,9 @@ class GeminiService
         if ($text === '') {
             self::logUsage($userId, $featureKey, $activeModel, 0, 0, 0.0, $latencyMs, 'error', $isTestRecord);
             if (in_array($finishReason, ['SAFETY', 'RECITATION', 'PROHIBITED_CONTENT', 'BLOCKLIST'], true)) {
-                Response::error('The uploaded chart could not be analyzed due to Gemini content safety filters.', 422, 'GEMINI_BLOCKED');
+                self::abortWith('The uploaded chart could not be analyzed due to Gemini content safety filters.', 422, 'GEMINI_BLOCKED');
             }
-            Response::error('Google Gemini returned an empty response. Please retry with a clear chart screenshot.', 502, 'GEMINI_EMPTY_RESPONSE');
+            self::abortWith('Google Gemini returned an empty response. Please retry with a clear chart screenshot.', 502, 'GEMINI_EMPTY_RESPONSE');
         }
 
         $usage = $decoded['usageMetadata'] ?? [];
@@ -404,7 +755,7 @@ class GeminiService
 
     private static function withModelConfig(array $payload, string $model): array
     {
-        if (str_contains($model, '2.5') && !empty($payload['generationConfig']['responseMimeType'])) {
+        if (str_contains($model, 'gemini-2.5-') && !empty($payload['generationConfig']['responseMimeType'])) {
             $payload['generationConfig']['thinkingConfig'] = ['thinkingBudget' => 0];
         } else {
             unset($payload['generationConfig']['thinkingConfig']);
@@ -448,7 +799,7 @@ class GeminiService
     private static function handleApiError(int $httpCode, ?array $decoded, string $model): never
     {
         $errObj = is_array($decoded['error'] ?? null) ? $decoded['error'] : [];
-        $rawMsg = trim((string)($errObj['message'] ?? ''));
+        $rawMsg = self::redactKeyFromMessage(trim((string)($errObj['message'] ?? '')));
         $statusStr = strtoupper((string)($errObj['status'] ?? ''));
         $reason = '';
         if (is_array($errObj['details'] ?? null)) {
@@ -460,31 +811,62 @@ class GeminiService
             }
         }
 
-        error_log(sprintf('[HARSHVIK_GEMINI] API HTTP=%d model=%s status=%s reason=%s', $httpCode, $model, $statusStr, $reason));
+        error_log(sprintf('[HARSHVIK_GEMINI] API HTTP=%d model=%s status=%s reason=%s msg=%s', $httpCode, $model, $statusStr, $reason, $rawMsg));
 
         $lowerMsg = strtolower($rawMsg);
         if (
-            in_array($httpCode, [401, 403], true)
+            $httpCode === 401
             || $reason === 'API_KEY_INVALID'
             || str_contains($lowerMsg, 'api key not valid')
             || str_contains($lowerMsg, 'api_key_invalid')
+            || str_contains($lowerMsg, 'api key expired')
         ) {
-            Response::error('Google Gemini API key is invalid or unauthorized. Please check GEMINI_API_KEY configuration.', 502, 'GEMINI_INVALID_KEY');
+            self::abortWith('Google Gemini API key is invalid or expired. Verify GEMINI_API_KEY in server configuration.', 502, 'GEMINI_INVALID_KEY');
+        }
+
+        if ($httpCode === 403 || $statusStr === 'PERMISSION_DENIED') {
+            self::abortWith('Google Gemini API permission denied for this API key or project.', 502, 'GEMINI_PERMISSION_DENIED');
         }
 
         if ($httpCode === 429 || $statusStr === 'RESOURCE_EXHAUSTED' || str_contains($lowerMsg, 'quota') || str_contains($lowerMsg, 'rate limit')) {
-            Response::error('Google Gemini API quota or rate limit exceeded. Please try again shortly.', 429, 'GEMINI_QUOTA_EXCEEDED');
+            self::abortWith('Google Gemini API quota or rate limit exceeded. Please try again shortly.', 429, 'GEMINI_QUOTA_EXCEEDED');
         }
 
         if ($httpCode === 404 || $statusStr === 'NOT_FOUND') {
-            Response::error('Configured Gemini Flash model is currently unavailable.', 502, 'GEMINI_MODEL_UNAVAILABLE');
+            self::abortWith(
+                sprintf('Gemini model (%s) is currently unavailable for this API key.', $model),
+                502,
+                'GEMINI_MODEL_UNAVAILABLE'
+            );
         }
 
         if ($httpCode === 400 && (str_contains($lowerMsg, 'image') || str_contains($lowerMsg, 'unable to process input image'))) {
-            Response::error('Uploaded chart image format could not be processed. Please upload a valid PNG, JPG, JPEG, or WEBP screenshot.', 422, 'GEMINI_INVALID_IMAGE');
+            self::abortWith('Uploaded chart image format could not be processed. Please upload a valid PNG, JPG, JPEG, or WEBP screenshot.', 422, 'GEMINI_INVALID_IMAGE');
         }
 
-        Response::error('Google Gemini analysis request failed. Please retry shortly.', 502, 'GEMINI_API_ERROR');
+        self::abortWith(
+            'Google Gemini analysis failed' . ($statusStr !== '' ? " ({$statusStr})" : '') . ($rawMsg !== '' ? ': ' . $rawMsg : '. Please retry shortly.'),
+            502,
+            'GEMINI_API_ERROR'
+        );
+    }
+
+    private static function abortWith(string $message, int $httpCode, string $errorCode): never
+    {
+        if (self::$throwInsteadOfExit) {
+            throw new RuntimeException("[{$errorCode} HTTP {$httpCode}] {$message}");
+        }
+        Response::error($message, $httpCode, $errorCode);
+    }
+
+    private static function redactKeyFromMessage(string $message): string
+    {
+        require_once dirname(__DIR__) . '/config/config.php';
+        $apiKey = (string)(hv_config()['gemini']['api_key'] ?? '');
+        if ($apiKey !== '') {
+            $message = str_replace($apiKey, '[REDACTED_GEMINI_KEY]', $message);
+        }
+        return (string)preg_replace('/AIza[0-9A-Za-z\-_]{20,}/', '[REDACTED_GEMINI_KEY]', $message);
     }
 
     private static function decodeJsonContent(string $rawText): ?array

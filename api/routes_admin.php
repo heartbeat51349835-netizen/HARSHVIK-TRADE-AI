@@ -56,6 +56,8 @@ function handle_admin_routes(string $method, string $route): bool
     if ($route === 'admin/ai-config' && $method === 'GET') {
         $cfg = GeminiService::getActiveConfig();
         $cfg['instruction']['resolved_gemini_model'] = GeminiService::resolveModel((string)($cfg['instruction']['openai_model'] ?? ''));
+        $listed = GeminiService::listAvailableModels(false);
+        $cfg['instruction']['available_gemini_models'] = $listed['compatible_models'] ?? [];
         $versions = Database::fetchAll('SELECT * FROM prompt_versions ORDER BY id DESC LIMIT 30');
         Response::success(['config' => $cfg['instruction'], 'concepts' => $cfg['all_concepts'], 'versions' => $versions]);
     }

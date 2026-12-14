@@ -194,7 +194,7 @@ if (!function_exists('hv_config')) {
             'gemini' => [
                 'api_key' => hv_env('GEMINI_API_KEY', ''),
                 'base_url' => rtrim(hv_env('GEMINI_BASE_URL', 'https://generativelanguage.googleapis.com/v1beta'), '/'),
-                'default_model' => hv_env('GEMINI_MODEL', 'gemini-2.5-flash'),
+                'default_model' => hv_env('GEMINI_MODEL', 'gemini-3.5-flash-lite'),
             ],
             'google' => [
                 'client_id' => hv_env('GOOGLE_CLIENT_ID', ''),
