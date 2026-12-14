@@ -156,11 +156,8 @@ check('core/Database.php validates pdo_mysql and missing DB keys before PDO', ()
   assert.ok(dbPhp.includes('hv_config_missing_db_keys'));
   assert.ok(dbPhp.includes("extension_loaded('pdo_mysql')"));
 });
-check('Temporary api/diag-db.php is token-gated and never exposes DB_PASS', () => {
-  const diag = fs.readFileSync(path.join(root, 'api/diag-db.php'), 'utf8');
-  assert.ok(diag.includes('hash_equals(HV_DIAG_TEMP_TOKEN'));
-  assert.ok(diag.includes('[REDACTED_USER]'));
-  assert.ok(!diag.includes("echo json_encode(\$config"));
+check('Temporary api/diag-db.php diagnostic file has been safely removed', () => {
+  assert.ok(!fs.existsSync(path.join(root, 'api/diag-db.php')), 'api/diag-db.php must be removed after debugging');
 });
 
 console.log('\n5. Verifying Phase 2 Chart Intelligence Upgrades...');
