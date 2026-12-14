@@ -55,6 +55,8 @@ const HVAdmin = {
       payments: () => this.renderPayments(),
       'api-usage': () => this.renderApiUsage(),
       analyses: () => this.renderAnalyses(),
+      'chart-monitor': () => this.renderChartMonitor(),
+      'market-status': () => this.renderMarketStatus(),
       settings: () => this.renderSettings(),
       audit: () => this.renderAudit(),
     };
@@ -1131,6 +1133,71 @@ const HVAdmin = {
         HVApi.toast(err.message, 'error');
       }
     });
+  },
+
+  async renderChartMonitor() {
+    const main = document.getElementById('adm-main');
+    main.innerHTML = '<div class="hv-card"><div class="hv-micro-label">Loading Chart Intelligence Monitor...</div></div>';
+    const res = await HVApi.get('admin/chart-monitor');
+    const d = res.data;
+    main.innerHTML = `
+      <h1 style="margin:0 0 6px; font-size:24px;">Chart Intelligence Monitor</h1>
+      <p style="color:var(--text-secondary); margin:0 0 18px;">Live usage telemetry by depth, market, instrument, and failed vision requests.</p>
+      <div class="hv-grid-3" style="margin-bottom:18px;">
+        <div class="hv-card hv-card-compact"><div class="hv-micro-label">Total Live Analyses</div><div class="hv-metric-value">${d.total_analyses}</div></div>
+        <div class="hv-card hv-card-compact"><div class="hv-micro-label">Insufficient Images Flagged</div><div class="hv-metric-value">${d.insufficient_image_count}</div></div>
+        <div class="hv-card hv-card-compact"><div class="hv-micro-label">Recent API Failures</div><div class="hv-metric-value" style="color:${(d.recent_api_errors || []).length ? 'var(--bearish)' : 'var(--bullish)'};">${(d.recent_api_errors || []).length}</div></div>
+      </div>
+      <div class="hv-grid-3" style="gap:16px; margin-bottom:18px;">
+        <div class="hv-card"><h3 style="margin:0 0 10px; font-size:15px;">By Analysis Depth</h3>${(d.by_depth || []).map(x => `<div class="hv-flex-between" style="padding:6px 0; border-bottom:1px solid var(--border-subtle);"><span>${HVApi.escapeHtml(x.analysis_depth)}</span><strong class="tabular-nums">${x.cnt}</strong></div>`).join('') || '<div style="color:var(--text-muted);">No data</div>'}</div>
+        <div class="hv-card"><h3 style="margin:0 0 10px; font-size:15px;">By Market</h3>${(d.by_market || []).map(x => `<div class="hv-flex-between" style="padding:6px 0; border-bottom:1px solid var(--border-subtle);"><span>${HVApi.escapeHtml(x.market_code)}</span><strong class="tabular-nums">${x.cnt}</strong></div>`).join('') || '<div style="color:var(--text-muted);">No data</div>'}</div>
+        <div class="hv-card"><h3 style="margin:0 0 10px; font-size:15px;">Top Instruments</h3>${(d.top_instruments || []).map(x => `<div class="hv-flex-between" style="padding:6px 0; border-bottom:1px solid var(--border-subtle);"><span>${HVApi.escapeHtml(x.instrument)}</span><strong class="tabular-nums">${x.cnt}</strong></div>`).join('') || '<div style="color:var(--text-muted);">No data</div>'}</div>
+      </div>
+      <div class="hv-card">
+        <h3 style="margin:0 0 10px;">Recent API Error Telemetry</h3>
+        <div class="hv-table-wrap"><table class="hv-table">
+          <thead><tr><th>ID</th><th>Feature</th><th>Model</th><th>Latency ms</th><th>Timestamp</th></tr></thead>
+          <tbody>
+            ${(d.recent_api_errors || []).map(e => `<tr><td class="tabular-nums">${e.id}</td><td>${HVApi.escapeHtml(e.feature_key)}</td><td>${HVApi.escapeHtml(e.model)}</td><td class="tabular-nums">${e.latency_ms}</td><td class="tabular-nums">${HVApi.escapeHtml(e.created_at)}</td></tr>`).join('') || '<tr><td colspan="5" style="color:var(--text-muted);">Zero recent AI errors logged.</td></tr>'}
+          </tbody>
+        </table></div>
+      </div>
+    `;
+  },
+
+  async renderMarketStatus() {
+    const main = document.getElementById('adm-main');
+    main.innerHTML = '<div class="hv-card"><div class="hv-micro-label">Checking Platform Integrations &amp; Logs...</div></div>';
+    const res = await HVApi.get('admin/market-status');
+    const d = res.data;
+    main.innerHTML = `
+      <h1 style="margin:0 0 6px; font-size:24px;">Market Data Status &amp; Error Logs</h1>
+      <p style="color:var(--text-secondary); margin:0 0 18px;">Read-only verification of external API configuration (never prints secrets or credentials).</p>
+      <div class="hv-card" style="margin-bottom:18px;">
+        <h3 style="margin:0 0 12px;">Configured Integrations</h3>
+        <div class="hv-table-wrap"><table class="hv-table">
+          <thead><tr><th>Provider / Module</th><th>Status</th><th>Operational Mode</th></tr></thead>
+          <tbody>
+            ${(d.integrations || []).map(i => `
+              <tr>
+                <td><strong>${HVApi.escapeHtml(i.name)}</strong></td>
+                <td><span class="hv-badge ${i.configured ? 'hv-badge-bullish' : 'hv-badge-warning'}">${i.configured ? 'CONFIGURED' : 'UNCONFIGURED'}</span></td>
+                <td>${HVApi.escapeHtml(i.mode)}</td>
+              </tr>
+            `).join('')}
+          </tbody>
+        </table></div>
+      </div>
+      <div class="hv-card">
+        <h3 style="margin:0 0 12px;">System API Error Log (Last 40)</h3>
+        <div class="hv-table-wrap"><table class="hv-table">
+          <thead><tr><th>ID</th><th>Feature</th><th>Provider</th><th>Model</th><th>Latency ms</th><th>Timestamp</th></tr></thead>
+          <tbody>
+            ${(d.error_logs || []).map(e => `<tr><td class="tabular-nums">${e.id}</td><td>${HVApi.escapeHtml(e.feature_key)}</td><td>${HVApi.escapeHtml(e.provider)}</td><td>${HVApi.escapeHtml(e.model)}</td><td class="tabular-nums">${e.latency_ms}</td><td class="tabular-nums">${HVApi.escapeHtml(e.created_at)}</td></tr>`).join('') || '<tr><td colspan="6" style="color:var(--text-muted);">No error logs found.</td></tr>'}
+          </tbody>
+        </table></div>
+      </div>
+    `;
   },
 };
 

@@ -834,5 +834,54 @@ function handle_admin_routes(string $method, string $route): bool
         Response::success(null, 'Telegram channel settings saved.');
     }
 
+    // --- Chart Intelligence Monitoring ---
+    if ($route === 'admin/chart-monitor' && $method === 'GET') {
+        $total = (int)(Database::fetchOne('SELECT COUNT(*) AS c FROM ai_analyses WHERE is_test_record = 0')['c'] ?? 0);
+        $insufficient = (int)(Database::fetchOne("SELECT COUNT(*) AS c FROM ai_analyses WHERE is_test_record = 0 AND status = 'insufficient_image'")['c'] ?? 0);
+        $byDepth = Database::fetchAll('SELECT analysis_depth, COUNT(*) AS cnt FROM ai_analyses WHERE is_test_record = 0 GROUP BY analysis_depth');
+        $byMarket = Database::fetchAll('SELECT market_code, COUNT(*) AS cnt FROM ai_analyses WHERE is_test_record = 0 GROUP BY market_code ORDER BY cnt DESC LIMIT 10');
+        $topInst = Database::fetchAll('SELECT instrument, COUNT(*) AS cnt FROM ai_analyses WHERE is_test_record = 0 GROUP BY instrument ORDER BY cnt DESC LIMIT 10');
+        $recentErrors = Database::fetchAll(
+            "SELECT id, feature_key, model, status, latency_ms, created_at
+             FROM api_usage_logs WHERE status = 'error' ORDER BY id DESC LIMIT 30"
+        );
+        Response::success([
+            'total_analyses' => $total,
+            'insufficient_image_count' => $insufficient,
+            'by_depth' => $byDepth,
+            'by_market' => $byMarket,
+            'top_instruments' => $topInst,
+            'recent_api_errors' => $recentErrors,
+        ]);
+    }
+
+    // --- Market Data Feeds & Integration Health Status (Safe: never returns keys) ---
+    if ($route === 'admin/market-status' && $method === 'GET') {
+        require_once dirname(__DIR__) . '/config/config.php';
+        $cfg = hv_config();
+        $md = $cfg['market_data'] ?? [];
+        $sms = $cfg['sms'] ?? [];
+        $google = $cfg['google'] ?? [];
+        $rzp = $cfg['razorpay'] ?? [];
+
+        $recentErrors = Database::fetchAll(
+            "SELECT id, feature_key, provider, model, latency_ms, created_at
+             FROM api_usage_logs WHERE status = 'error' ORDER BY id DESC LIMIT 40"
+        );
+        Response::success([
+            'integrations' => [
+                ['name' => 'Gemini Vision AI', 'configured' => GeminiService::isConfigured(), 'mode' => GeminiService::isConfigured() ? 'Connected' : 'Missing Key'],
+                ['name' => 'Twelve Data (Live Quotes / Scanner)', 'configured' => ($md['twelve_data_key'] ?? '') !== '', 'mode' => ($md['twelve_data_key'] ?? '') !== '' ? 'Live Feed Connected' : 'Demo Mode'],
+                ['name' => 'Finnhub (Economic Calendar)', 'configured' => ($md['finnhub_key'] ?? '') !== '', 'mode' => ($md['finnhub_key'] ?? '') !== '' ? 'Live Feed Connected' : 'Not Connected'],
+                ['name' => 'TradingEconomics Calendar', 'configured' => ($md['trading_economics_key'] ?? '') !== '', 'mode' => ($md['trading_economics_key'] ?? '') !== '' ? 'Configured' : 'Not Connected'],
+                ['name' => 'MessageCentral VerifyNow (SMS OTP)', 'configured' => ($sms['mc_customer_id'] ?? '') !== '', 'mode' => ($sms['mc_customer_id'] ?? '') !== '' ? 'Configured' : 'Missing Key'],
+                ['name' => 'Google OAuth 2.0', 'configured' => ($google['client_id'] ?? '') !== '' && ($google['client_secret'] ?? '') !== '', 'mode' => ($google['client_id'] ?? '') !== '' ? 'Configured' : 'Not Configured'],
+                ['name' => 'Razorpay Backend Gateway', 'configured' => ($rzp['key_id'] ?? '') !== '', 'mode' => ($rzp['key_id'] ?? '') !== '' ? 'Preserved (Hidden from Free UI)' : 'Preserved (Unconfigured)'],
+                ['name' => 'Telegram Signal Bot', 'configured' => trim((string)hv_env('TELEGRAM_BOT_TOKEN', '')) !== '', 'mode' => trim((string)hv_env('TELEGRAM_BOT_TOKEN', '')) !== '' ? 'Token Present' : 'Awaiting Bot Token'],
+            ],
+            'error_logs' => $recentErrors,
+        ]);
+    }
+
     return false;
 }

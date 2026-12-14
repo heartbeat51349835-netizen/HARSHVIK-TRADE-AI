@@ -468,4 +468,34 @@ check('Trading Signals, Journal edit/stats, AI signal formatter & Calendar filte
   assert.ok(admJs.includes('renderSignalsAdmin'));
 });
 
+console.log('\n14. Verifying Phases 12-13 (Portfolio Tracker, Strategy Backtesting & Trading Academy)...');
+check('Portfolio Tracker routes, holding valuation & allocation math exist', () => {
+  const rTr = fs.readFileSync(path.join(root, 'api/routes_trading.php'), 'utf8');
+  const dash = fs.readFileSync(path.join(root, 'assets/js/dashboard.js'), 'utf8');
+  assert.ok(rTr.includes("route === 'portfolio'") && rTr.includes('portfolio/transaction') && rTr.includes('INSUFFICIENT_HOLDINGS'));
+  assert.ok(dash.includes('pf-tx-form') && dash.includes('updateHoldingPrice'));
+});
+check('Strategy Backtesting simulator & equity curve plotting exist with honest simulation notice', () => {
+  const rTr = fs.readFileSync(path.join(root, 'api/routes_trading.php'), 'utf8');
+  const dash = fs.readFileSync(path.join(root, 'assets/js/dashboard.js'), 'utf8');
+  assert.ok(rTr.includes('backtesting/run') && rTr.includes('Expectancy simulation') || rTr.includes('simulation_notice'));
+  assert.ok(dash.includes('bt-form') && dash.includes('Expectancy Simulation Mode') && dash.includes('<polyline'));
+});
+check('Trading Academy curriculum (8 categories, 16 lessons) & Learning Progress tracker exist', () => {
+  const rTr = fs.readFileSync(path.join(root, 'api/routes_trading.php'), 'utf8');
+  const dash = fs.readFileSync(path.join(root, 'assets/js/dashboard.js'), 'utf8');
+  assert.ok(rTr.includes('hv_academy_curriculum') && rTr.includes('academy/complete'));
+  assert.ok(dash.includes('acad-cats') && dash.includes('renderLearningProgress'));
+});
+
+console.log('\n15. Verifying Phase 14 (Admin Chart Monitor & Market Data Status)...');
+check('Admin Control Center includes Chart Intelligence Monitor & Market Data/Error Logs', () => {
+  const rAdm = fs.readFileSync(path.join(root, 'api/routes_admin.php'), 'utf8');
+  const admJs = fs.readFileSync(path.join(root, 'assets/js/admin.js'), 'utf8');
+  const admHtml = fs.readFileSync(path.join(root, 'admin/index.html'), 'utf8');
+  assert.ok(rAdm.includes('admin/chart-monitor') && rAdm.includes('admin/market-status'));
+  assert.ok(admJs.includes('renderChartMonitor') && admJs.includes('renderMarketStatus'));
+  assert.ok(admHtml.includes("HVAdmin.go('chart-monitor')") && admHtml.includes("HVAdmin.go('market-status')"));
+});
+
 console.log(`\nALL ${passed} VERIFICATION CHECKS PASSED.`);

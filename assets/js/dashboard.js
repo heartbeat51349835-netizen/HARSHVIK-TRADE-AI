@@ -2177,36 +2177,397 @@ const HVDash = {
     }
   },
 
-  renderPortfolio() {
-    document.getElementById('dash-main').innerHTML = `
-      <h1 style="margin:0 0 8px; font-size:24px;">Portfolio Tracker</h1>
-      <p style="color:var(--text-secondary); margin:0 0 18px;">Holdings breakdown, transaction history, and capital allocation tracker.</p>
-      <div class="hv-card"><div style="color:var(--text-muted); font-size:13px;">Portfolio module ready for database integration.</div></div>
-    `;
+  // 12. PORTFOLIO TRACKER
+  async renderPortfolio() {
+    const main = document.getElementById('dash-main');
+    main.innerHTML = '<div class="hv-card"><div class="hv-micro-label">Loading Portfolio Tracker...</div></div>';
+    try {
+      const res = await HVApi.get('portfolio');
+      const d = res.data;
+      const sum = d.summary || {};
+      const holdings = d.holdings || [];
+      const txs = d.transactions || [];
+      const alloc = d.allocation || [];
+
+      main.innerHTML = `
+        <h1 style="margin:0 0 6px; font-size:24px;">Portfolio Tracker</h1>
+        <p style="color:var(--text-secondary); margin:0 0 16px;">Track holdings, buy/sell execution logs, cost basis, and manual valuation across asset classes.</p>
+
+        <div class="hv-grid-4" style="margin-bottom:18px;">
+          <div class="hv-card hv-card-compact"><div class="hv-micro-label">Open Positions</div><div class="hv-metric-value">${sum.positions_count || 0}</div></div>
+          <div class="hv-card hv-card-compact"><div class="hv-micro-label">Total Cost Basis</div><div class="hv-metric-value">${sum.total_cost_basis ?? 0}</div></div>
+          <div class="hv-card hv-card-compact"><div class="hv-micro-label">Tracked Value</div><div class="hv-metric-value">${sum.total_market_value ?? 0}</div></div>
+          <div class="hv-card hv-card-compact"><div class="hv-micro-label">Unrealized P&amp;L</div><div class="hv-metric-value" style="color:${Number(sum.unrealized_pnl) >= 0 ? 'var(--bullish)' : 'var(--bearish)'};">${Number(sum.unrealized_pnl) >= 0 ? '+' : ''}${sum.unrealized_pnl ?? 0}</div></div>
+        </div>
+
+        <div class="hv-grid-2" style="gap:18px; margin-bottom:18px; align-items:start;">
+          <div class="hv-card">
+            <h3 style="margin:0 0 12px;">Record Buy / Sell Transaction</h3>
+            <form id="pf-tx-form" class="hv-grid-2" style="gap:10px;">
+              <select id="ptx-type" class="hv-select"><option value="BUY">BUY</option><option value="SELL">SELL</option></select>
+              <select id="ptx-mkt" class="hv-select"><option>INDIAN</option><option>US_EQUITIES</option><option>CRYPTO</option><option>COMMODITIES</option><option>FOREX</option></select>
+              <input id="ptx-inst" class="hv-input" placeholder="Symbol (e.g. RELIANCE, BTCUSDT)" required />
+              <input id="ptx-qty" type="number" step="any" class="hv-input" placeholder="Quantity" required />
+              <input id="ptx-px" type="number" step="any" class="hv-input" placeholder="Execution Price" required />
+              <input id="ptx-note" class="hv-input" placeholder="Notes (optional)" />
+              <button type="submit" class="btn btn-primary" style="grid-column:span 2;">Save Transaction</button>
+            </form>
+          </div>
+
+          <div class="hv-card">
+            <h3 style="margin:0 0 12px;">Allocation Breakdown</h3>
+            ${alloc.length ? alloc.map(a => `
+              <div style="margin-bottom:10px;">
+                <div class="hv-flex-between" style="font-size:12.5px; margin-bottom:4px;">
+                  <span><strong>${HVApi.escapeHtml(a.market_code)}</strong></span>
+                  <span class="tabular-nums">${a.value} (${a.share_pct}%)</span>
+                </div>
+                <div class="hv-bar-track"><div class="hv-bar-fill bullish" style="width:${a.share_pct}%;"></div></div>
+              </div>
+            `).join('') : '<div style="color:var(--text-muted); font-size:13px;">Add your first holding transaction to see asset allocation breakdown.</div>'}
+          </div>
+        </div>
+
+        <div class="hv-card" style="margin-bottom:18px;">
+          <h3 style="margin:0 0 12px;">Holdings (${holdings.length})</h3>
+          <div class="hv-table-wrap">
+            <table class="hv-table">
+              <thead><tr><th>Instrument</th><th>Market</th><th>Qty</th><th>Avg Cost</th><th>Current Price</th><th>Unrealized P&amp;L</th><th>Actions</th></tr></thead>
+              <tbody>
+                ${holdings.map(h => `
+                  <tr>
+                    <td><strong>${HVApi.escapeHtml(h.instrument)}</strong></td>
+                    <td>${HVApi.escapeHtml(h.market_code)}</td>
+                    <td class="tabular-nums">${h.quantity}</td>
+                    <td class="tabular-nums">${h.avg_buy_price}</td>
+                    <td class="tabular-nums">${h.current_price ?? h.avg_buy_price}</td>
+                    <td class="tabular-nums" style="color:${Number(h.unrealized_pnl) >= 0 ? 'var(--bullish)' : 'var(--bearish)'};">${Number(h.unrealized_pnl) >= 0 ? '+' : ''}${h.unrealized_pnl}</td>
+                    <td style="display:flex; gap:6px;">
+                      <button type="button" class="btn btn-secondary btn-sm" onclick="HVDash.updateHoldingPrice(${h.id}, ${h.current_price ?? h.avg_buy_price})">Update Price</button>
+                      <button type="button" class="btn btn-ghost btn-sm" onclick="HVApi.del('portfolio/holdings/${h.id}').then(()=>HVDash.renderPortfolio())">Delete</button>
+                    </td>
+                  </tr>
+                `).join('') || '<tr><td colspan="7" style="color:var(--text-muted);">No holdings recorded yet.</td></tr>'}
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="hv-card">
+          <h3 style="margin:0 0 12px;">Transaction History</h3>
+          <div class="hv-table-wrap">
+            <table class="hv-table">
+              <thead><tr><th>Date</th><th>Side</th><th>Instrument</th><th>Market</th><th>Qty</th><th>Price</th><th>Notes</th></tr></thead>
+              <tbody>
+                ${txs.map(t => `
+                  <tr>
+                    <td class="tabular-nums" style="font-size:12px;">${HVApi.escapeHtml(t.executed_at)}</td>
+                    <td><span class="hv-badge ${t.tx_type === 'BUY' ? 'hv-badge-bullish' : 'hv-badge-bearish'}">${t.tx_type}</span></td>
+                    <td><strong>${HVApi.escapeHtml(t.instrument)}</strong></td>
+                    <td>${HVApi.escapeHtml(t.market_code)}</td>
+                    <td class="tabular-nums">${t.quantity}</td>
+                    <td class="tabular-nums">${t.price}</td>
+                    <td style="font-size:12px; color:var(--text-muted);">${HVApi.escapeHtml(t.notes || '—')}</td>
+                  </tr>
+                `).join('') || '<tr><td colspan="7" style="color:var(--text-muted);">No portfolio transactions recorded yet.</td></tr>'}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      `;
+
+      document.getElementById('pf-tx-form').addEventListener('submit', async (ev) => {
+        ev.preventDefault();
+        try {
+          await HVApi.post('portfolio/transaction', {
+            tx_type: document.getElementById('ptx-type').value,
+            market_code: document.getElementById('ptx-mkt').value,
+            instrument: document.getElementById('ptx-inst').value,
+            quantity: document.getElementById('ptx-qty').value,
+            price: document.getElementById('ptx-px').value,
+            notes: document.getElementById('ptx-note').value,
+          });
+          HVApi.toast('Transaction recorded.', 'success');
+          this.renderPortfolio();
+        } catch (err) { HVApi.toast(err.message, 'error'); }
+      });
+    } catch (err) {
+      main.innerHTML = `<div class="hv-card hv-banner-error">${HVApi.escapeHtml(err.message)}</div>`;
+    }
   },
 
-  renderBacktesting() {
-    document.getElementById('dash-main').innerHTML = `
-      <h1 style="margin:0 0 8px; font-size:24px;">Strategy Backtesting</h1>
-      <p style="color:var(--text-secondary); margin:0 0 18px;">Simulate SMC/ICT strategy parameters on historical series with clearly labeled simulation metrics.</p>
-      <div class="hv-card"><div style="color:var(--text-muted); font-size:13px;">Backtesting simulator loading in next rollout.</div></div>
-    `;
+  async updateHoldingPrice(holdingId, curPrice) {
+    const val = window.prompt('Enter updated market price for valuation:', String(curPrice ?? ''));
+    if (val === null) return;
+    try {
+      await HVApi.patch(`portfolio/holdings/${holdingId}`, { current_price: Number(val) });
+      HVApi.toast('Valuation updated.', 'success');
+      this.renderPortfolio();
+    } catch (err) { HVApi.toast(err.message, 'error'); }
   },
 
-  renderAcademy() {
-    document.getElementById('dash-main').innerHTML = `
-      <h1 style="margin:0 0 8px; font-size:24px;">Trading Academy</h1>
-      <p style="color:var(--text-secondary); margin:0 0 18px;">Structured lessons on Market Structure, Liquidity, Order Blocks, FVG, and Risk Management.</p>
-      <div class="hv-card"><div style="color:var(--text-muted); font-size:13px;">Academy curriculum loading in next rollout.</div></div>
-    `;
+  // 13. STRATEGY BACKTESTING SIMULATOR
+  async renderBacktesting() {
+    const main = document.getElementById('dash-main');
+    main.innerHTML = '<div class="hv-card"><div class="hv-micro-label">Loading Strategy Backtester...</div></div>';
+    try {
+      const res = await HVApi.get('backtesting');
+      const runs = res.data || [];
+      main.innerHTML = `
+        <div class="hv-flex-between" style="margin-bottom:10px; flex-wrap:wrap; gap:8px;">
+          <div>
+            <h1 style="margin:0 0 4px; font-size:24px;">Strategy Backtesting Simulator</h1>
+            <p style="color:var(--text-secondary); margin:0; font-size:13.5px;">Evaluate fixed-fractional compounding, drawdown exposure, and profit factor across a sequence of simulated setups.</p>
+          </div>
+          <span class="hv-badge hv-badge-info">Expectancy Simulation Mode</span>
+        </div>
+
+        <div class="hv-card" style="margin-bottom:18px;">
+          <h3 style="margin:0 0 12px;">Simulation Parameters</h3>
+          <form id="bt-form" class="hv-grid-4" style="gap:10px;">
+            <div class="hv-field"><label class="hv-micro-label">Strategy Name</label><input id="bt-name" class="hv-input" value="SMC Order Block + FVG" required /></div>
+            <div class="hv-field"><label class="hv-micro-label">Market</label><select id="bt-mkt" class="hv-select"><option>FOREX</option><option>COMMODITIES</option><option>INDIAN</option><option>CRYPTO</option></select></div>
+            <div class="hv-field"><label class="hv-micro-label">Instrument</label><input id="bt-inst" class="hv-input" value="XAUUSD" required /></div>
+            <div class="hv-field"><label class="hv-micro-label">Timeframe</label><select id="bt-tf" class="hv-select"><option>15M</option><option selected>1H</option><option>4H</option><option>D1</option></select></div>
+            <div class="hv-field"><label class="hv-micro-label">Initial Capital</label><input id="bt-cap" type="number" class="hv-input" value="10000" required /></div>
+            <div class="hv-field"><label class="hv-micro-label">Risk % / Trade</label><input id="bt-risk" type="number" step="0.1" class="hv-input" value="1.0" required /></div>
+            <div class="hv-field"><label class="hv-micro-label">Win Rate %</label><input id="bt-wr" type="number" step="1" class="hv-input" value="48" required /></div>
+            <div class="hv-field"><label class="hv-micro-label">Reward : Risk (R)</label><input id="bt-rr" type="number" step="0.1" class="hv-input" value="2.5" required /></div>
+            <div class="hv-field"><label class="hv-micro-label">Sample Trades (10-200)</label><input id="bt-n" type="number" min="10" max="200" class="hv-input" value="60" required /></div>
+            <div class="hv-field" style="grid-column:span 2;"><label class="hv-micro-label">Notes</label><input id="bt-notes" class="hv-input" placeholder="e.g. London session sweeps only" /></div>
+            <div style="display:flex; align-items:flex-end;"><button type="submit" class="btn btn-primary" style="width:100%;">Run Simulation</button></div>
+          </form>
+        </div>
+
+        <div id="bt-active-result" style="margin-bottom:18px;"></div>
+
+        <div class="hv-card">
+          <h3 style="margin:0 0 12px;">Saved Simulation History (${runs.length})</h3>
+          <div class="hv-table-wrap">
+            <table class="hv-table">
+              <thead><tr><th>Strategy</th><th>Market / Symbol</th><th>Win % / R:R</th><th>Trades</th><th>Net Profit</th><th>Max DD %</th><th>Profit Factor</th><th>Actions</th></tr></thead>
+              <tbody>
+                ${runs.map(r => `
+                  <tr>
+                    <td><strong>${HVApi.escapeHtml(r.strategy_name)}</strong><div style="font-size:11px; color:var(--text-muted);">${HVApi.escapeHtml(r.created_at)}</div></td>
+                    <td>${HVApi.escapeHtml(r.instrument)} (${HVApi.escapeHtml(r.timeframe)})</td>
+                    <td class="tabular-nums">${r.win_rate_assumption}% / 1:${r.rr_assumption}</td>
+                    <td class="tabular-nums">${r.total_trades}</td>
+                    <td class="tabular-nums" style="color:${Number(r.net_profit) >= 0 ? 'var(--bullish)' : 'var(--bearish)'};">${Number(r.net_profit) >= 0 ? '+' : ''}${r.net_profit}</td>
+                    <td class="tabular-nums">${r.max_drawdown_pct}%</td>
+                    <td class="tabular-nums">${r.profit_factor}</td>
+                    <td style="display:flex; gap:6px;">
+                      <button type="button" class="btn btn-secondary btn-sm bt-view-btn" data-uuid="${HVApi.escapeHtml(r.uuid)}">Chart</button>
+                      <button type="button" class="btn btn-ghost btn-sm" onclick="HVApi.del('backtesting/${HVApi.escapeHtml(r.uuid)}').then(()=>HVDash.renderBacktesting())">Delete</button>
+                    </td>
+                  </tr>
+                `).join('') || '<tr><td colspan="8" style="color:var(--text-muted);">Run a simulation above to plot an equity curve.</td></tr>'}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      `;
+
+      const showCurve = (run) => {
+        const pts = Array.isArray(run.equity_curve) ? run.equity_curve : [];
+        if (!pts.length) return;
+        const vals = pts.map(p => Number(p.equity));
+        const minV = Math.min(...vals);
+        const maxV = Math.max(...vals);
+        const span = Math.max(1, maxV - minV);
+        const poly = pts.map((p, idx) => {
+          const x = pts.length > 1 ? (idx / (pts.length - 1)) * 680 + 10 : 350;
+          const y = 170 - (((Number(p.equity) - minV) / span) * 145);
+          return `${x.toFixed(1)},${y.toFixed(1)}`;
+        }).join(' ');
+        document.getElementById('bt-active-result').innerHTML = `
+          <div class="hv-card">
+            <div class="hv-flex-between" style="margin-bottom:10px; flex-wrap:wrap;">
+              <div>
+                <h3 style="margin:0;">${HVApi.escapeHtml(run.strategy_name)} &mdash; Equity Curve</h3>
+                <div style="font-size:12px; color:var(--text-muted);">Simulation notice: Deterministic compounding model (Start: ${run.initial_capital} &rarr; End: ${run.final_capital})</div>
+              </div>
+              <div style="display:flex; gap:8px;">
+                <span class="hv-badge hv-badge-bullish">Profit Factor: ${run.profit_factor}</span>
+                <span class="hv-badge hv-badge-warning">Max DD: ${run.max_drawdown_pct}%</span>
+              </div>
+            </div>
+            <svg viewBox="0 0 700 185" style="width:100%; height:190px; background:var(--bg-canvas); border:1px solid var(--border-subtle); border-radius:6px;">
+              <polyline fill="none" stroke="${Number(run.net_profit) >= 0 ? '#22c55e' : '#ef4444'}" stroke-width="2.5" points="${poly}" />
+            </svg>
+          </div>
+        `;
+      };
+
+      if (runs.length) showCurve(runs[0]);
+      document.querySelectorAll('.bt-view-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const found = runs.find(r => r.uuid === btn.dataset.uuid);
+          if (found) showCurve(found);
+        });
+      });
+
+      document.getElementById('bt-form').addEventListener('submit', async (ev) => {
+        ev.preventDefault();
+        try {
+          await HVApi.post('backtesting/run', {
+            strategy_name: document.getElementById('bt-name').value,
+            market_code: document.getElementById('bt-mkt').value,
+            instrument: document.getElementById('bt-inst').value,
+            timeframe: document.getElementById('bt-tf').value,
+            initial_capital: document.getElementById('bt-cap').value,
+            risk_per_trade_pct: document.getElementById('bt-risk').value,
+            win_rate_assumption: document.getElementById('bt-wr').value,
+            rr_assumption: document.getElementById('bt-rr').value,
+            total_trades: document.getElementById('bt-n').value,
+            notes: document.getElementById('bt-notes').value,
+          });
+          HVApi.toast('Simulation completed and saved.', 'success');
+          this.renderBacktesting();
+        } catch (err) { HVApi.toast(err.message, 'error'); }
+      });
+    } catch (err) {
+      main.innerHTML = `<div class="hv-card hv-banner-error">${HVApi.escapeHtml(err.message)}</div>`;
+    }
   },
 
-  renderLearningProgress() {
-    document.getElementById('dash-main').innerHTML = `
-      <h1 style="margin:0 0 8px; font-size:24px;">Learning Progress</h1>
-      <p style="color:var(--text-secondary); margin:0 0 18px;">Track completed Trading Academy modules and concept assessments.</p>
-      <div class="hv-card"><div style="color:var(--text-muted); font-size:13px;">Learning Progress module loading in next rollout.</div></div>
-    `;
+  // 14. TRADING ACADEMY & LEARNING PROGRESS
+  async renderAcademy() {
+    const main = document.getElementById('dash-main');
+    main.innerHTML = '<div class="hv-card"><div class="hv-micro-label">Loading Trading Academy...</div></div>';
+    try {
+      const res = await HVApi.get('academy');
+      const lessons = res.data.lessons || [];
+      const sum = res.data.summary || { completed_lessons: 0, total_lessons: lessons.length, pct: 0 };
+      const categories = [...new Set(lessons.map(l => l.category))];
+
+      main.innerHTML = `
+        <div class="hv-flex-between" style="margin-bottom:14px; flex-wrap:wrap; gap:10px;">
+          <div>
+            <h1 style="margin:0 0 4px; font-size:24px;">Trading Academy</h1>
+            <p style="color:var(--text-secondary); margin:0; font-size:13.5px;">8 SMC, ICT, Price Action &amp; Risk modules (${sum.completed_lessons} / ${sum.total_lessons} completed).</p>
+          </div>
+          <button type="button" class="btn btn-secondary btn-sm" onclick="HVDash.go('progress')">Learning Progress (${sum.pct}%)</button>
+        </div>
+
+        <div class="hv-tabs" id="acad-cats" style="margin-bottom:16px;">
+          <button type="button" class="hv-tab active" data-cat="ALL">All (${lessons.length})</button>
+          ${categories.map(c => `<button type="button" class="hv-tab" data-cat="${HVApi.escapeHtml(c)}">${HVApi.escapeHtml(c)}</button>`).join('')}
+        </div>
+
+        <div id="acad-lessons" style="display:flex; flex-direction:column; gap:12px;">
+          ${lessons.map(l => `
+            <div class="hv-card acad-card" data-cat="${HVApi.escapeHtml(l.category)}">
+              <div class="hv-flex-between" style="margin-bottom:8px;">
+                <div>
+                  <span class="hv-badge" style="margin-right:6px;">${HVApi.escapeHtml(l.category)}</span>
+                  <strong style="font-size:16px;">${HVApi.escapeHtml(l.title)}</strong>
+                </div>
+                <span class="hv-badge ${l.is_completed ? 'hv-badge-bullish' : ''}">${l.is_completed ? 'Completed' : 'Pending'}</span>
+              </div>
+              <p style="margin:0 0 12px; color:var(--text-secondary); font-size:13.5px; line-height:1.6;">${HVApi.escapeHtml(l.summary)}</p>
+              <div style="padding:10px 12px; border:1px solid var(--border-subtle); border-radius:6px; background:var(--bg-canvas); margin-bottom:10px;">
+                <div class="hv-micro-label" style="margin-bottom:6px;">Quick Comprehension Check</div>
+                <div style="font-size:13px; margin-bottom:8px;">${HVApi.escapeHtml(l.quiz_q)}</div>
+                <div style="display:flex; gap:8px; flex-wrap:wrap;">
+                  ${(l.quiz_options || []).map((opt, idx) => `
+                    <button type="button" class="btn btn-secondary btn-sm acad-quiz-btn" data-slug="${HVApi.escapeHtml(l.slug)}" data-correct="${idx === l.answer_idx ? '1' : '0'}">${HVApi.escapeHtml(opt)}</button>
+                  `).join('')}
+                </div>
+              </div>
+              <div class="hv-flex-between">
+                <span style="font-size:12px; color:var(--text-muted);">${l.completed_at ? 'Completed: ' + HVApi.escapeHtml(l.completed_at) : 'Answer the check or mark complete below.'}</span>
+                <button type="button" class="btn ${l.is_completed ? 'btn-secondary' : 'btn-primary'} btn-sm" onclick="HVDash.toggleAcademyLesson('${HVApi.escapeHtml(l.slug)}', ${l.is_completed ? 'false' : 'true'})">
+                  ${l.is_completed ? 'Completed (Undo)' : 'Mark Completed'}
+                </button>
+              </div>
+            </div>
+          `).join('')}
+        </div>
+      `;
+
+      document.querySelectorAll('#acad-cats .hv-tab').forEach(tab => {
+        tab.addEventListener('click', () => {
+          document.querySelectorAll('#acad-cats .hv-tab').forEach(t => t.classList.remove('active'));
+          tab.classList.add('active');
+          const c = tab.dataset.cat;
+          document.querySelectorAll('#acad-lessons .acad-card').forEach(card => {
+            card.style.display = (c === 'ALL' || card.dataset.cat === c) ? '' : 'none';
+          });
+        });
+      });
+
+      document.querySelectorAll('.acad-quiz-btn').forEach(btn => {
+        btn.addEventListener('click', async () => {
+          if (btn.dataset.correct === '1') {
+            HVApi.toast('Correct! Marking lesson completed.', 'success');
+            await this.toggleAcademyLesson(btn.dataset.slug, true, 100);
+          } else {
+            HVApi.toast('Not quite — review the lesson summary and retry.', 'error');
+          }
+        });
+      });
+    } catch (err) {
+      main.innerHTML = `<div class="hv-card hv-banner-error">${HVApi.escapeHtml(err.message)}</div>`;
+    }
+  },
+
+  async toggleAcademyLesson(slug, isCompleted, quizScore = 100) {
+    try {
+      await HVApi.post('academy/complete', { lesson_slug: slug, is_completed: isCompleted, quiz_score: quizScore });
+      this.renderAcademy();
+    } catch (err) { HVApi.toast(err.message, 'error'); }
+  },
+
+  async renderLearningProgress() {
+    const main = document.getElementById('dash-main');
+    main.innerHTML = '<div class="hv-card"><div class="hv-micro-label">Loading Learning Progress...</div></div>';
+    try {
+      const res = await HVApi.get('academy');
+      const lessons = res.data.lessons || [];
+      const sum = res.data.summary || { completed_lessons: 0, total_lessons: lessons.length, pct: 0 };
+      const byCat = {};
+      lessons.forEach(l => {
+        if (!byCat[l.category]) byCat[l.category] = { total: 0, done: 0 };
+        byCat[l.category].total++;
+        if (l.is_completed) byCat[l.category].done++;
+      });
+
+      main.innerHTML = `
+        <div class="hv-flex-between" style="margin-bottom:16px; flex-wrap:wrap; gap:10px;">
+          <div>
+            <h1 style="margin:0 0 4px; font-size:24px;">Learning Progress</h1>
+            <p style="color:var(--text-secondary); margin:0;">Overall Academy mastery across all 8 SMC, ICT &amp; Risk tracks.</p>
+          </div>
+          <button type="button" class="btn btn-primary btn-sm" onclick="HVDash.go('academy')">Continue Learning &rarr;</button>
+        </div>
+
+        <div class="hv-card" style="margin-bottom:18px;">
+          <div class="hv-flex-between" style="margin-bottom:8px;">
+            <span class="hv-micro-label">Overall Curriculum Completion</span>
+            <strong class="tabular-nums">${sum.completed_lessons} / ${sum.total_lessons} Lessons (${sum.pct}%)</strong>
+          </div>
+          <div class="hv-bar-track" style="height:10px;"><div class="hv-bar-fill bullish" style="width:${sum.pct}%;"></div></div>
+        </div>
+
+        <div class="hv-grid-2" style="gap:14px;">
+          ${Object.entries(byCat).map(([cat, st]) => {
+            const p = st.total ? Math.round((st.done / st.total) * 100) : 0;
+            return `
+              <div class="hv-card hv-card-compact">
+                <div class="hv-flex-between" style="margin-bottom:6px;">
+                  <strong>${HVApi.escapeHtml(cat)}</strong>
+                  <span class="tabular-nums" style="font-size:12px;">${st.done} / ${st.total} (${p}%)</span>
+                </div>
+                <div class="hv-bar-track"><div class="hv-bar-fill bullish" style="width:${p}%;"></div></div>
+              </div>
+            `;
+          }).join('')}
+        </div>
+      `;
+    } catch (err) {
+      main.innerHTML = `<div class="hv-card hv-banner-error">${HVApi.escapeHtml(err.message)}</div>`;
+    }
   },
 
   // ACCOUNT SETTINGS, SECURITY & SUPPORT

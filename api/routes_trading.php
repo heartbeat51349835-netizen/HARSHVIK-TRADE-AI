@@ -424,6 +424,308 @@ function handle_trading_routes(string $method, string $route): bool
         Response::success($rows);
     }
 
+    // --- Portfolio Tracker ---
+    if ($route === 'portfolio' && $method === 'GET') {
+        $user = Auth::requireUser();
+        SchemaHelper::ensurePortfolioSchema();
+        $uid = (int)$user['id'];
+        $holdings = Database::fetchAll('SELECT * FROM portfolio_holdings WHERE user_id = ? ORDER BY updated_at DESC, id DESC', [$uid]);
+        $txs = Database::fetchAll('SELECT * FROM portfolio_transactions WHERE user_id = ? ORDER BY executed_at DESC, id DESC LIMIT 100', [$uid]);
+
+        $totalCost = 0.0;
+        $totalValue = 0.0;
+        $byMarket = [];
+        foreach ($holdings as &$h) {
+            $qty = (float)$h['quantity'];
+            $avg = (float)$h['avg_buy_price'];
+            $cur = $h['current_price'] !== null ? (float)$h['current_price'] : $avg;
+            $cost = $qty * $avg;
+            $val = $qty * $cur;
+            $h['cost_basis'] = round($cost, 2);
+            $h['market_value'] = round($val, 2);
+            $h['unrealized_pnl'] = round($val - $cost, 2);
+            $totalCost += $cost;
+            $totalValue += $val;
+            $mc = (string)$h['market_code'];
+            $byMarket[$mc] = ($byMarket[$mc] ?? 0.0) + $val;
+        }
+        unset($h);
+
+        $allocation = [];
+        foreach ($byMarket as $mc => $val) {
+            $allocation[] = [
+                'market_code' => $mc,
+                'value' => round($val, 2),
+                'share_pct' => $totalValue > 0 ? round(($val / $totalValue) * 100, 1) : 0.0,
+            ];
+        }
+
+        Response::success([
+            'holdings' => $holdings,
+            'transactions' => $txs,
+            'allocation' => $allocation,
+            'summary' => [
+                'positions_count' => count($holdings),
+                'total_cost_basis' => round($totalCost, 2),
+                'total_market_value' => round($totalValue, 2),
+                'unrealized_pnl' => round($totalValue - $totalCost, 2),
+            ],
+        ]);
+    }
+
+    if ($route === 'portfolio/transaction' && $method === 'POST') {
+        $user = Auth::requireUser();
+        Auth::verifyCsrf($user);
+        SchemaHelper::ensurePortfolioSchema();
+        $uid = (int)$user['id'];
+        $b = Security::readJsonBody();
+
+        $txType = strtoupper(trim((string)($b['tx_type'] ?? 'BUY'))) === 'SELL' ? 'SELL' : 'BUY';
+        $market = Security::sanitizeText($b['market_code'] ?? 'INDIAN', 32) ?: 'INDIAN';
+        $inst = strtoupper(Security::sanitizeText($b['instrument'] ?? '', 64));
+        $qty = (float)($b['quantity'] ?? 0);
+        $price = (float)($b['price'] ?? 0);
+        $fee = max(0.0, (float)($b['fee'] ?? 0));
+        $notes = Security::sanitizeText($b['notes'] ?? '', 255);
+
+        if ($inst === '' || $qty <= 0 || $price <= 0) {
+            Response::error('Instrument, positive Quantity, and positive Price are required.', 422);
+        }
+
+        $holding = Database::fetchOne(
+            'SELECT * FROM portfolio_holdings WHERE user_id = ? AND market_code = ? AND instrument = ? LIMIT 1',
+            [$uid, $market, $inst]
+        );
+        $holdingId = $holding ? (int)$holding['id'] : null;
+
+        if ($txType === 'BUY') {
+            if ($holding === null) {
+                $holdingId = Database::insert(
+                    'INSERT INTO portfolio_holdings (user_id, market_code, instrument, quantity, avg_buy_price, current_price, notes)
+                     VALUES (?, ?, ?, ?, ?, ?, ?)',
+                    [$uid, $market, $inst, $qty, $price, $price, $notes ?: null]
+                );
+            } else {
+                $oldQty = (float)$holding['quantity'];
+                $oldAvg = (float)$holding['avg_buy_price'];
+                $newQty = $oldQty + $qty;
+                $newAvg = (($oldQty * $oldAvg) + ($qty * $price)) / max(0.000001, $newQty);
+                Database::execute(
+                    'UPDATE portfolio_holdings SET quantity = ?, avg_buy_price = ?, current_price = COALESCE(current_price, ?) WHERE id = ? AND user_id = ?',
+                    [$newQty, $newAvg, $price, $holdingId, $uid]
+                );
+            }
+        } else {
+            if ($holding === null || (float)$holding['quantity'] < $qty) {
+                Response::error('Cannot sell more quantity than currently held in this instrument.', 422, 'INSUFFICIENT_HOLDINGS');
+            }
+            $newQty = (float)$holding['quantity'] - $qty;
+            if ($newQty <= 0.0000001) {
+                Database::execute('UPDATE portfolio_holdings SET quantity = 0, current_price = ? WHERE id = ? AND user_id = ?', [$price, $holdingId, $uid]);
+            } else {
+                Database::execute('UPDATE portfolio_holdings SET quantity = ?, current_price = ? WHERE id = ? AND user_id = ?', [$newQty, $price, $holdingId, $uid]);
+            }
+        }
+
+        $txId = Database::insert(
+            'INSERT INTO portfolio_transactions (user_id, holding_id, tx_type, market_code, instrument, quantity, price, fee, notes, executed_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())',
+            [$uid, $holdingId, $txType, $market, $inst, $qty, $price, $fee, $notes ?: null]
+        );
+        Response::success(['tx_id' => $txId, 'holding_id' => $holdingId], 'Portfolio transaction recorded.', 201);
+    }
+
+    if (preg_match('#^portfolio/holdings/(\d+)$#', $route, $m) && ($method === 'PATCH' || $method === 'PUT')) {
+        $user = Auth::requireUser();
+        Auth::verifyCsrf($user);
+        SchemaHelper::ensurePortfolioSchema();
+        $b = Security::readJsonBody();
+        $cur = isset($b['current_price']) && $b['current_price'] !== '' ? (float)$b['current_price'] : null;
+        if ($cur === null || $cur <= 0) {
+            Response::error('Provide a positive valuation price.', 422);
+        }
+        Database::execute(
+            'UPDATE portfolio_holdings SET current_price = ?, notes = COALESCE(NULLIF(?, ""), notes) WHERE id = ? AND user_id = ?',
+            [$cur, Security::sanitizeText($b['notes'] ?? '', 255), (int)$m[1], (int)$user['id']]
+        );
+        Response::success(null, 'Holding valuation updated.');
+    }
+
+    if (preg_match('#^portfolio/holdings/(\d+)$#', $route, $m) && $method === 'DELETE') {
+        $user = Auth::requireUser();
+        Auth::verifyCsrf($user);
+        SchemaHelper::ensurePortfolioSchema();
+        Database::execute('DELETE FROM portfolio_holdings WHERE id = ? AND user_id = ?', [(int)$m[1], (int)$user['id']]);
+        Response::success(null, 'Holding removed.');
+    }
+
+    // --- Strategy Backtesting Simulator ---
+    if ($route === 'backtesting' && $method === 'GET') {
+        $user = Auth::requireUser();
+        SchemaHelper::ensureBacktestingSchema();
+        $runs = Database::fetchAll('SELECT * FROM backtest_runs WHERE user_id = ? ORDER BY id DESC LIMIT 30', [(int)$user['id']]);
+        foreach ($runs as &$r) {
+            $r['equity_curve'] = json_decode((string)$r['equity_curve_json'], true) ?: [];
+            unset($r['equity_curve_json']);
+        }
+        unset($r);
+        Response::success($runs);
+    }
+
+    if ($route === 'backtesting/run' && $method === 'POST') {
+        $user = Auth::requireUser();
+        Auth::verifyCsrf($user);
+        SchemaHelper::ensureBacktestingSchema();
+        $uid = (int)$user['id'];
+        $b = Security::readJsonBody();
+
+        $strategyName = Security::sanitizeText($b['strategy_name'] ?? 'SMC OB + FVG Expectancy', 120);
+        $market = Security::sanitizeText($b['market_code'] ?? 'FOREX', 32) ?: 'FOREX';
+        $inst = Security::sanitizeText($b['instrument'] ?? 'EURUSD', 64) ?: 'EURUSD';
+        $tf = Security::sanitizeText($b['timeframe'] ?? '1H', 16) ?: '1H';
+        $initCap = max(100.0, (float)($b['initial_capital'] ?? 10000));
+        $riskPct = max(0.1, min(10.0, (float)($b['risk_per_trade_pct'] ?? 1.0)));
+        $winRate = max(5.0, min(95.0, (float)($b['win_rate_assumption'] ?? 45.0)));
+        $rr = max(0.2, min(20.0, (float)($b['rr_assumption'] ?? 2.2)));
+        $trades = max(10, min(200, (int)($b['total_trades'] ?? 50)));
+        $notes = Security::sanitizeText($b['notes'] ?? '', 255);
+
+        $winCount = (int)round(($winRate / 100.0) * $trades);
+        // Deterministic distributed win/loss sequence matching exact requested win rate
+        $outcomes = [];
+        for ($i = 1; $i <= $trades; $i++) {
+            $targetWinsSoFar = (int)round(($i * $winCount) / $trades);
+            $actualWinsSoFar = count(array_filter($outcomes, static fn($x) => $x === 1));
+            $outcomes[] = ($actualWinsSoFar < $targetWinsSoFar) ? 1 : 0;
+        }
+
+        $equity = $initCap;
+        $peak = $initCap;
+        $maxDdPct = 0.0;
+        $grossProfit = 0.0;
+        $grossLoss = 0.0;
+        $curve = [['trade' => 0, 'equity' => round($equity, 2), 'outcome' => 'START']];
+
+        foreach ($outcomes as $idx => $isWin) {
+            $riskAmt = $equity * ($riskPct / 100.0);
+            $delta = $isWin ? ($riskAmt * $rr) : -$riskAmt;
+            if ($delta >= 0) {
+                $grossProfit += $delta;
+            } else {
+                $grossLoss += abs($delta);
+            }
+            $equity = max(0.0, $equity + $delta);
+            if ($equity > $peak) {
+                $peak = $equity;
+            }
+            $dd = $peak > 0 ? (($peak - $equity) / $peak) * 100.0 : 0.0;
+            if ($dd > $maxDdPct) {
+                $maxDdPct = $dd;
+            }
+            $curve[] = ['trade' => $idx + 1, 'equity' => round($equity, 2), 'outcome' => $isWin ? 'WIN' : 'LOSS'];
+        }
+
+        $netProfit = round($equity - $initCap, 2);
+        $pf = $grossLoss > 0 ? round($grossProfit / $grossLoss, 2) : 99.0;
+        $uuid = Security::uuidv4();
+        $id = Database::insert(
+            'INSERT INTO backtest_runs (uuid, user_id, strategy_name, market_code, instrument, timeframe, initial_capital, risk_per_trade_pct, win_rate_assumption, rr_assumption, total_trades, final_capital, net_profit, max_drawdown_pct, profit_factor, equity_curve_json, notes)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+            [$uuid, $uid, $strategyName, $market, $inst, $tf, $initCap, $riskPct, $winRate, $rr, $trades, round($equity, 2), $netProfit, round($maxDdPct, 2), $pf, json_encode($curve), $notes ?: null]
+        );
+
+        Response::success([
+            'id' => $id,
+            'uuid' => $uuid,
+            'strategy_name' => $strategyName,
+            'market_code' => $market,
+            'instrument' => $inst,
+            'timeframe' => $tf,
+            'initial_capital' => $initCap,
+            'risk_per_trade_pct' => $riskPct,
+            'win_rate_assumption' => $winRate,
+            'rr_assumption' => $rr,
+            'total_trades' => $trades,
+            'final_capital' => round($equity, 2),
+            'net_profit' => $netProfit,
+            'max_drawdown_pct' => round($maxDdPct, 2),
+            'profit_factor' => $pf,
+            'equity_curve' => $curve,
+            'simulation_notice' => 'Mathematical expectancy simulation based on your input win rate and R:R assumptions (not live historical exchange ticks).',
+        ], 'Backtest simulation saved.', 201);
+    }
+
+    if (preg_match('#^backtesting/([a-f0-9\-]{36})$#i', $route, $m) && $method === 'DELETE') {
+        $user = Auth::requireUser();
+        Auth::verifyCsrf($user);
+        SchemaHelper::ensureBacktestingSchema();
+        Database::execute('DELETE FROM backtest_runs WHERE uuid = ? AND user_id = ?', [$m[1], (int)$user['id']]);
+        Response::success(null, 'Simulation removed.');
+    }
+
+    // --- Trading Academy & Learning Progress ---
+    if ($route === 'academy' && $method === 'GET') {
+        $user = Auth::requireUser();
+        SchemaHelper::ensureAcademySchema();
+        $uid = (int)$user['id'];
+        $curriculum = hv_academy_curriculum();
+        $rows = Database::fetchAll('SELECT lesson_slug, category_slug, quiz_score, is_completed, completed_at FROM academy_progress WHERE user_id = ?', [$uid]);
+        $doneMap = [];
+        foreach ($rows as $r) {
+            if ((int)$r['is_completed'] === 1) {
+                $doneMap[$r['lesson_slug']] = $r;
+            }
+        }
+        foreach ($curriculum as &$l) {
+            $done = $doneMap[$l['slug']] ?? null;
+            $l['is_completed'] = $done !== null;
+            $l['quiz_score'] = $done ? (int)($done['quiz_score'] ?? 100) : null;
+            $l['completed_at'] = $done ? $done['completed_at'] : null;
+        }
+        unset($l);
+
+        $total = count($curriculum);
+        $completed = count(array_filter($curriculum, static fn($x) => $x['is_completed']));
+        Response::success([
+            'lessons' => $curriculum,
+            'summary' => [
+                'completed_lessons' => $completed,
+                'total_lessons' => $total,
+                'pct' => $total > 0 ? (int)round(($completed / $total) * 100) : 0,
+            ],
+        ]);
+    }
+
+    if ($route === 'academy/complete' && $method === 'POST') {
+        $user = Auth::requireUser();
+        Auth::verifyCsrf($user);
+        SchemaHelper::ensureAcademySchema();
+        $uid = (int)$user['id'];
+        $b = Security::readJsonBody();
+        $slug = Security::sanitizeText($b['lesson_slug'] ?? '', 96);
+        $curriculum = hv_academy_curriculum();
+        $match = null;
+        foreach ($curriculum as $item) {
+            if ($item['slug'] === $slug) {
+                $match = $item;
+                break;
+            }
+        }
+        if ($match === null) {
+            Response::error('Unknown academy lesson.', 404);
+        }
+        $isCompleted = array_key_exists('is_completed', $b) ? (!empty($b['is_completed']) ? 1 : 0) : 1;
+        $quizScore = isset($b['quiz_score']) ? max(0, min(100, (int)$b['quiz_score'])) : 100;
+
+        Database::execute(
+            'INSERT INTO academy_progress (user_id, lesson_slug, category_slug, quiz_score, is_completed, completed_at)
+             VALUES (?, ?, ?, ?, ?, NOW())
+             ON DUPLICATE KEY UPDATE quiz_score = VALUES(quiz_score), is_completed = VALUES(is_completed), completed_at = NOW()',
+            [$uid, $slug, $match['category_slug'], $quizScore, $isCompleted]
+        );
+        Response::success(null, $isCompleted ? 'Lesson marked completed.' : 'Lesson marked incomplete.');
+    }
+
     // --- Calculator Usage Entitlement Check ---
     if ($route === 'tools/calculator-access' && $method === 'POST') {
         $user = Auth::requireUser();
@@ -553,5 +855,27 @@ function compute_journal_stats(int $userId): array
         'max_drawdown' => round($maxDd, 2),
         'strategy_breakdown' => $byStrategy,
         'monthly_breakdown' => $byMonth,
+    ];
+}
+
+function hv_academy_curriculum(): array
+{
+    return [
+        ['slug' => 'basics-sessions', 'category_slug' => 'trading-basics', 'category' => 'Trading Basics', 'title' => 'Global Trading Sessions & Liquidity Windows', 'summary' => 'Understand Asian consolidation, London Killzone expansion, New York overlap, and Indian NSE/BSE session timing.', 'quiz_q' => 'Which window typically exhibits the highest institutional FX volume overlap?', 'quiz_options' => ['London & New York Overlap (12:00-16:00 UTC)', 'Late Sydney Rollover', 'Weekend Settlement'], 'answer_idx' => 0],
+        ['slug' => 'basics-risk-units', 'category_slug' => 'trading-basics', 'category' => 'Trading Basics', 'title' => 'Pips, Points, Spreads & Contract Sizing', 'summary' => 'Calculate exact exposure across Forex lots, Index points, Commodity contracts, and Equity share counts.', 'quiz_q' => 'What defines a valid position size?', 'quiz_options' => ['Fixed lot size regardless of SL', 'Account Risk $ divided by Stop Loss distance', 'Maximum available margin'], 'answer_idx' => 1],
+        ['slug' => 'structure-swings', 'category_slug' => 'market-structure', 'category' => 'Market Structure', 'title' => 'Swing Highs, Lows & HH/HL/LH/LL Chains', 'summary' => 'Identify structural swing points cleanly across HTF and LTF charts without mistaking minor pullbacks for breaks.', 'quiz_q' => 'An uptrend is structurally intact while price prints:', 'quiz_options' => ['Higher Highs and Higher Lows', 'Equal Low sweeps only', 'Lower Highs on HTF'], 'answer_idx' => 0],
+        ['slug' => 'structure-bos-choch', 'category_slug' => 'market-structure', 'category' => 'Market Structure', 'title' => 'BOS vs CHoCH (Candle Close Confirmation)', 'summary' => 'Break of Structure (BOS) confirms trend continuation via body close; Change of Character (CHoCH) flags potential shift after liquidity sweep.', 'quiz_q' => 'What distinguishes a valid BOS from a wick liquidity sweep?', 'quiz_options' => ['Candle body close beyond structural swing', 'Any 1-second tick breach', 'High RSI reading'], 'answer_idx' => 0],
+        ['slug' => 'liq-bsl-ssl', 'category_slug' => 'liquidity', 'category' => 'Liquidity', 'title' => 'Buy-Side (BSL) & Sell-Side (SSL) Pools', 'summary' => 'Recognize stop clusters resting above old swing highs / EQH (BSL) and beneath old lows / EQL (SSL).', 'quiz_q' => 'Where does Sell-Side Liquidity (SSL) typically rest?', 'quiz_options' => ['Below prominent swing lows and Equal Lows', 'Above all-time highs', 'Inside equilibrium 50%'], 'answer_idx' => 0],
+        ['slug' => 'liq-inducement', 'category_slug' => 'liquidity', 'category' => 'Liquidity', 'title' => 'Inducement Traps & Liquidity Sweeps', 'summary' => 'Learn why premature pullbacks attract early entries before smart money sweeps inducement into institutional zones.', 'quiz_q' => 'Why should traders wait for inducement sweep near a POI?', 'quiz_options' => ['Avoid becoming liquidity before true expansion', 'To double leverage size', 'To ignore stop losses'], 'answer_idx' => 0],
+        ['slug' => 'ob-validity', 'category_slug' => 'order-blocks', 'category' => 'Order Blocks', 'title' => 'Institutional Order Block Validity Rules', 'summary' => 'A valid Order Block must precede impulsive displacement that breaks structure and leaves inefficiency (FVG).', 'quiz_q' => 'Which factor strengthens an Order Block?', 'quiz_options' => ['Imbalance (FVG) + BOS displacement away from zone', 'Random doji inside chop', 'Unconfirmed sideways range'], 'answer_idx' => 0],
+        ['slug' => 'ob-breakers', 'category_slug' => 'order-blocks', 'category' => 'Order Blocks', 'title' => 'Breaker Blocks & Mitigation Zones', 'summary' => 'When an Order Block fails impulsively, the violated level flips polarity to serve as a Breaker Block on retest.', 'quiz_q' => 'How is a Bearish Breaker formed?', 'quiz_options' => ['Bullish OB fails after BSL sweep & closes down through it', 'Random pin bar at daily open', 'Flat moving average crossover'], 'answer_idx' => 0],
+        ['slug' => 'fvg-mechanics', 'category_slug' => 'fair-value-gaps', 'category' => 'Fair Value Gaps', 'title' => '3-Candle Fair Value Gaps (FVG) & Consequent Encroachment', 'summary' => 'Spot 3-candle displacement imbalances where Candle 1 wick and Candle 3 wick fail to overlap, plus the 50% CE midpoint.', 'quiz_q' => 'What defines Consequent Encroachment (CE) of an FVG?', 'quiz_options' => ['The 50% equilibrium midpoint of the FVG', 'Candle 3 high only', '100% full fill invalidation'], 'answer_idx' => 0],
+        ['slug' => 'fvg-ifvg', 'category_slug' => 'fair-value-gaps', 'category' => 'Fair Value Gaps', 'title' => 'Inverse Fair Value Gaps (IFVG)', 'summary' => 'Track disrespected FVGs that candle bodies close cleanly through, turning prior support imbalances into resistance.', 'quiz_q' => 'When does a bullish FVG become an Inverse FVG (IFVG)?', 'quiz_options' => ['When price closes decisively below the FVG range', 'When price taps 50% and bounces up', 'During weekend close'], 'answer_idx' => 0],
+        ['slug' => 'smc-pd-arrays', 'category_slug' => 'smc-ict', 'category' => 'SMC & ICT Concepts', 'title' => 'Premium, Discount & Optimal Trade Entry (OTE)', 'summary' => 'Divide every dealing range by Equilibrium (50%). Seek longs in Discount (below 50%) and shorts in Premium (above 50%) around 0.618-0.786.', 'quiz_q' => 'In an established bullish impulse leg, where should high-probability longs originate?', 'quiz_options' => ['Discount zone (below 50% Equilibrium)', 'Extreme Premium near 10% retrace', 'Without measuring dealing range'], 'answer_idx' => 0],
+        ['slug' => 'smc-htf-sync', 'category_slug' => 'smc-ict', 'category' => 'SMC & ICT Concepts', 'title' => 'Top-Down Multi-Timeframe Alignment', 'summary' => 'Anchor directional narrative on Monthly/Weekly/Daily before dropping to 1H/15M/5M for CHoCH execution.', 'quiz_q' => 'Why analyze Higher Timeframes before Lower Timeframes?', 'quiz_options' => ['HTF liquidity & POIs control structural draw on liquidity', 'LTF always overrides Weekly bias', 'Only 1M charts show trend'], 'answer_idx' => 0],
+        ['slug' => 'risk-expectancy', 'category_slug' => 'risk-management', 'category' => 'Risk Management', 'title' => 'Fixed Fractional Risk, R:R & Profit Factor Math', 'summary' => 'Keep risk capped at 0.5%-1.5% per setup so losing streaks cannot breach survival thresholds.', 'quiz_q' => 'At a 1:3 Risk-to-Reward ratio, what is the breakeven win rate?', 'quiz_options' => ['25%', '50%', '75%'], 'answer_idx' => 0],
+        ['slug' => 'risk-drawdown', 'category_slug' => 'risk-management', 'category' => 'Risk Management', 'title' => 'Asymmetric Drawdown Recovery & Daily Loss Limits', 'summary' => 'Understand why a 20% drawdown needs +25% gain to recover, and enforce strict max consecutive loss limits daily.', 'quiz_q' => 'How much gain is needed to recover from a 50% drawdown?', 'quiz_options' => ['+100%', '+50%', '+25%'], 'answer_idx' => 0],
+        ['slug' => 'psych-discipline', 'category_slug' => 'psychology', 'category' => 'Trading Psychology', 'title' => 'Eliminating FOMO & Revenge Trading', 'summary' => 'Tag emotional state in every journal entry to reveal how impulsive entries degrade expectancy compared to A+ setups.', 'quiz_q' => 'What should follow an unexpected stop-out after hitting your daily max loss?', 'quiz_options' => ['Stop trading for the session and review in journal', 'Double position size immediately', 'Remove stop loss on next trade'], 'answer_idx' => 0],
+        ['slug' => 'psych-process', 'category_slug' => 'psychology', 'category' => 'Trading Psychology', 'title' => 'Process-Oriented Execution & Probabilistic Thinking', 'summary' => 'Judge each trade by rule adherence (setup valid, SL defined, size calculated), not isolated single-trade outcomes.', 'quiz_q' => 'What drives long-term consistency across 100 trades?', 'quiz_options' => ['Repeatable ruleset + disciplined risk execution', 'Predicting every candle', 'Changing strategy after 2 losses'], 'answer_idx' => 0],
     ];
 }
