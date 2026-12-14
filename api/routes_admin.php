@@ -35,7 +35,8 @@ function handle_admin_routes(string $method, string $route): bool
             'total_api_cost_usd' => round($apiCost, 4),
             'test_analyses_isolated' => $testAnalyses,
             'testing_mode_enabled' => !empty($admin['testing_mode_enabled']),
-            'openai_configured' => OpenAIService::isConfigured(),
+            'gemini_configured' => GeminiService::isConfigured(),
+            'openai_configured' => GeminiService::isConfigured() || OpenAIService::isConfigured(),
             'razorpay_configured' => RazorpayService::isConfigured(),
             'google_configured' => GoogleOAuthService::isConfigured(),
             'access_policy' => $policy,
@@ -53,7 +54,8 @@ function handle_admin_routes(string $method, string $route): bool
 
     // --- AI Configuration, System Instructions & Rules ---
     if ($route === 'admin/ai-config' && $method === 'GET') {
-        $cfg = OpenAIService::getActiveConfig();
+        $cfg = GeminiService::getActiveConfig();
+        $cfg['instruction']['resolved_gemini_model'] = GeminiService::resolveModel((string)($cfg['instruction']['openai_model'] ?? ''));
         $versions = Database::fetchAll('SELECT * FROM prompt_versions ORDER BY id DESC LIMIT 30');
         Response::success(['config' => $cfg['instruction'], 'concepts' => $cfg['all_concepts'], 'versions' => $versions]);
     }
@@ -85,7 +87,7 @@ function handle_admin_routes(string $method, string $route): bool
                 in_array($b['response_length'] ?? 'concise', ['concise', 'standard', 'detailed'], true) ? $b['response_length'] : 'concise',
                 in_array($b['analysis_depth'] ?? 'institutional', ['standard', 'deep', 'institutional'], true) ? $b['analysis_depth'] : 'institutional',
                 Security::sanitizeText($b['ai_language'] ?? 'English', 32),
-                Security::sanitizeText($b['openai_model'] ?? 'gpt-4o', 64),
+                Security::sanitizeText($b['openai_model'] ?? 'gemini-2.5-flash', 64),
                 max(0.0, min(1.0, (float)($b['temperature'] ?? 0.15))),
                 max(300, min(4096, (int)($b['max_tokens'] ?? 1800))),
                 (int)$admin['id'],

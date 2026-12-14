@@ -79,13 +79,13 @@ const HVAdmin = {
         <div class="hv-card hv-card-compact"><div class="hv-micro-label">Registered Customers</div><div class="hv-metric-value">${d.total_customers}</div></div>
         <div class="hv-card hv-card-compact"><div class="hv-micro-label">Active Subscriptions</div><div class="hv-metric-value">${d.active_subscriptions}</div></div>
         <div class="hv-card hv-card-compact"><div class="hv-micro-label">Live Analyses</div><div class="hv-metric-value">${d.total_analyses}</div><div style="font-size:11px; color:var(--text-muted);">Test isolated: ${d.test_analyses_isolated}</div></div>
-        <div class="hv-card hv-card-compact"><div class="hv-micro-label">Verified Revenue</div><div class="hv-metric-value" style="color:var(--bullish);">₹${d.total_revenue_inr}</div><div style="font-size:11px; color:var(--text-muted);">OpenAI Cost: $${d.total_api_cost_usd}</div></div>
+        <div class="hv-card hv-card-compact"><div class="hv-micro-label">Verified Revenue</div><div class="hv-metric-value" style="color:var(--bullish);">₹${d.total_revenue_inr}</div><div style="font-size:11px; color:var(--text-muted);">AI API Cost: $${d.total_api_cost_usd}</div></div>
       </div>
 
       <div class="hv-card" style="margin-bottom:18px;">
         <h3 style="margin:0 0 12px;">External Integration Readiness</h3>
         <div style="display:flex; gap:10px; flex-wrap:wrap;">
-          <span class="hv-badge ${d.openai_configured ? 'hv-badge-bullish' : 'hv-badge-bearish'}">OpenAI Vision: ${d.openai_configured ? 'CONFIGURED' : 'MISSING KEY'}</span>
+          <span class="hv-badge ${d.gemini_configured ? 'hv-badge-bullish' : 'hv-badge-bearish'}">Gemini Vision: ${d.gemini_configured ? 'CONFIGURED' : 'MISSING KEY'}</span>
           <span class="hv-badge ${d.razorpay_configured ? 'hv-badge-bullish' : 'hv-badge-warning'}">Razorpay: ${d.razorpay_configured ? 'CONFIGURED' : 'NOT CONFIGURED'}</span>
           <span class="hv-badge ${d.google_configured ? 'hv-badge-bullish' : 'hv-badge-warning'}">Google OAuth: ${d.google_configured ? 'CONFIGURED' : 'NOT CONFIGURED'}</span>
         </div>
@@ -134,15 +134,16 @@ const HVAdmin = {
     const main = document.getElementById('adm-main');
     const res = await HVApi.get('admin/ai-config');
     const c = res.data.config;
+    const activeGemini = c.resolved_gemini_model || (String(c.openai_model || '').startsWith('gemini-') ? c.openai_model : 'gemini-2.5-flash');
     main.innerHTML = `
       <h1 style="margin:0 0 8px; font-size:24px;">AI Configuration, System Instructions & Rules</h1>
-      <p style="color:var(--text-secondary); margin:0 0 16px;">Changes save directly to MySQL, govern every live OpenAI Vision call immediately, and archive a new Prompt Version.</p>
+      <p style="color:var(--text-secondary); margin:0 0 16px;">Changes save directly to MySQL, govern every live Google Gemini Vision call immediately, and archive a new Prompt Version.</p>
 
       <div class="hv-card">
         <form id="ai-cfg-form" style="display:flex; flex-direction:column; gap:14px;">
           <div class="hv-grid-4">
             <div class="hv-field"><label class="hv-micro-label">Methodology Name</label><input id="ai-meth" class="hv-input" value="${HVApi.escapeHtml(c.methodology_name)}" /></div>
-            <div class="hv-field"><label class="hv-micro-label">OpenAI Model</label><select id="ai-model" class="hv-select"><option ${c.openai_model === 'gpt-4o' ? 'selected' : ''}>gpt-4o</option><option ${c.openai_model === 'gpt-4o-mini' ? 'selected' : ''}>gpt-4o-mini</option></select></div>
+            <div class="hv-field"><label class="hv-micro-label">Gemini Vision Model</label><select id="ai-model" class="hv-select"><option value="gemini-2.5-flash" ${activeGemini === 'gemini-2.5-flash' ? 'selected' : ''}>gemini-2.5-flash</option><option value="gemini-2.5-flash-lite" ${activeGemini === 'gemini-2.5-flash-lite' ? 'selected' : ''}>gemini-2.5-flash-lite</option><option value="gemini-2.0-flash" ${activeGemini === 'gemini-2.0-flash' ? 'selected' : ''}>gemini-2.0-flash</option></select></div>
             <div class="hv-field"><label class="hv-micro-label">Response Length</label><select id="ai-len" class="hv-select"><option ${c.response_length === 'concise' ? 'selected' : ''}>concise</option><option ${c.response_length === 'standard' ? 'selected' : ''}>standard</option><option ${c.response_length === 'detailed' ? 'selected' : ''}>detailed</option></select></div>
             <div class="hv-field"><label class="hv-micro-label">Language</label><input id="ai-lang" class="hv-input" value="${HVApi.escapeHtml(c.ai_language)}" /></div>
           </div>
@@ -199,7 +200,7 @@ const HVAdmin = {
     const list = res.data.concepts || [];
     main.innerHTML = `
       <h1 style="margin:0 0 8px; font-size:24px;">Trading Concepts Manager (Independent ON/OFF)</h1>
-      <p style="color:var(--text-secondary); margin:0 0 16px;">Only enabled concepts are passed to OpenAI Vision and permitted in customer reports.</p>
+      <p style="color:var(--text-secondary); margin:0 0 16px;">Only enabled concepts are passed to Google Gemini Vision and permitted in customer reports.</p>
       <div class="hv-table-wrap">
         <table class="hv-table">
           <thead><tr><th>Concept</th><th>Category</th><th>Enabled</th><th>Validity Rule</th><th>Save</th></tr></thead>
@@ -395,7 +396,7 @@ const HVAdmin = {
   async renderApiUsage() {
     const res = await HVApi.get('admin/api-usage');
     document.getElementById('adm-main').innerHTML = `
-      <h1 style="margin:0 0 16px; font-size:24px;">OpenAI API Usage & Costs</h1>
+      <h1 style="margin:0 0 16px; font-size:24px;">Gemini AI API Usage & Costs</h1>
       <div class="hv-grid-3" style="margin-bottom:18px;">
         ${(res.data.summary || []).map(s => `
           <div class="hv-card hv-card-compact"><div class="hv-micro-label">${s.feature_key} (${s.model})</div><div class="hv-metric-value">$${Number(s.total_cost_usd).toFixed(4)}</div><div style="font-size:12px; color:var(--text-muted);">${s.calls} calls • ${s.total_tokens} tokens</div></div>

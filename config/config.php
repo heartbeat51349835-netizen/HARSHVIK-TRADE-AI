@@ -191,6 +191,11 @@ if (!function_exists('hv_config')) {
                 'base_url' => rtrim(hv_env('OPENAI_BASE_URL', 'https://api.openai.com/v1'), '/'),
                 'default_model' => hv_env('OPENAI_DEFAULT_MODEL', 'gpt-4o'),
             ],
+            'gemini' => [
+                'api_key' => hv_env('GEMINI_API_KEY', ''),
+                'base_url' => rtrim(hv_env('GEMINI_BASE_URL', 'https://generativelanguage.googleapis.com/v1beta'), '/'),
+                'default_model' => hv_env('GEMINI_MODEL', 'gemini-2.5-flash'),
+            ],
             'google' => [
                 'client_id' => hv_env('GOOGLE_CLIENT_ID', ''),
                 'client_secret' => hv_env('GOOGLE_CLIENT_SECRET', ''),

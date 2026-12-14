@@ -34,8 +34,8 @@ function handle_ai_routes(string $method, string $route): bool
         $storedFile = save_uploaded_chart($_FILES['chart_image'], $meta, $userId, $platform);
         $isTest = !empty($entitlement['is_test_record']);
 
-        // Run OpenAI Vision analysis BEFORE consuming free trial
-        $aiResult = OpenAIService::analyzeSingleChart(
+        // Run Google Gemini Vision analysis BEFORE consuming free trial
+        $aiResult = GeminiService::analyzeSingleChart(
             $storedFile['abs_path'],
             $meta['mime'],
             $market,
@@ -146,7 +146,7 @@ function handle_ai_routes(string $method, string $route): bool
         }
 
         $isTest = !empty($entitlement['is_test_record']);
-        $mtf = OpenAIService::analyzeMultiTimeframe($chartItems, $market, $instrument, $userId, $isTest);
+        $mtf = GeminiService::analyzeMultiTimeframe($chartItems, $market, $instrument, $userId, $isTest);
         $uuid = Security::uuidv4();
         $tfSummary = implode(' + ', array_map(static fn($x) => $x['timeframe'], $chartItems));
 
@@ -430,7 +430,7 @@ function handle_ai_routes(string $method, string $route): bool
         }
 
         $isTest = !empty($entitlement['is_test_record']);
-        $aiReply = OpenAIService::chatAssistant($history, $message, $linkedReport, $userId, $isTest);
+        $aiReply = GeminiService::chatAssistant($history, $message, $linkedReport, $userId, $isTest);
 
         Database::insert('INSERT INTO assistant_messages (thread_id, role, content) VALUES (?, "user", ?)', [$threadId, $message]);
         Database::insert(

@@ -17,6 +17,7 @@ require_once ROOT_PATH . '/core/EntitlementService.php';
 require_once ROOT_PATH . '/services/SmsOtpService.php';
 require_once ROOT_PATH . '/services/GoogleOAuthService.php';
 require_once ROOT_PATH . '/services/RazorpayService.php';
+require_once ROOT_PATH . '/services/GeminiService.php';
 require_once ROOT_PATH . '/services/OpenAIService.php';
 require_once ROOT_PATH . '/services/MarketDataService.php';
 

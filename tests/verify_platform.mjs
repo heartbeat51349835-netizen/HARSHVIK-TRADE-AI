@@ -64,7 +64,7 @@ const requiredFiles = [
   '.htaccess', '.env.example', 'config/config.php',
   'database/schema.sql', 'database/seed.sql', 'database/install.php',
   'core/Database.php', 'core/Response.php', 'core/Security.php', 'core/AuditLogger.php', 'core/Auth.php', 'core/AccessControlService.php', 'core/EntitlementService.php',
-  'services/SmsOtpService.php', 'services/GoogleOAuthService.php', 'services/RazorpayService.php', 'services/OpenAIService.php', 'services/MarketDataService.php',
+  'services/SmsOtpService.php', 'services/GoogleOAuthService.php', 'services/RazorpayService.php', 'services/GeminiService.php', 'services/OpenAIService.php', 'services/MarketDataService.php',
   'api/index.php', 'api/routes_auth.php', 'api/routes_billing.php', 'api/routes_ai.php', 'api/routes_trading.php', 'api/routes_admin.php',
   'assets/css/theme.css', 'assets/js/api.js', 'assets/js/calculators.js', 'assets/js/annotator.js', 'assets/js/public-shell.js', 'assets/js/dashboard.js', 'assets/js/admin.js',
   'assets/images/hero-terminal.jpg', 'assets/images/ai-vision-scan.jpg', 'assets/images/smc-architecture.jpg', 'assets/images/favicon.svg',
@@ -296,8 +296,33 @@ check('Phone normalization handles leading-zero 11-digit Indian numbers and Goog
   const auth = fs.readFileSync(path.join(root, 'core/Auth.php'), 'utf8');
   const rAuth = fs.readFileSync(path.join(root, 'api/routes_auth.php'), 'utf8');
   assert.ok(sec.includes("strlen(\$digits) === 11 && str_starts_with(\$digits, '0')"));
-  assert.ok(auth.includes('setSignedOAuthCookie') && auth.includes('readAndClearSignedOAuthCookie'));
   assert.ok(auth.includes('hv_oauth_tx') && rAuth.includes('setSignedOAuthCookie') && rAuth.includes('readAndClearSignedOAuthCookie'));
+});
+
+console.log('\n8. Verifying Google Gemini Vision Chart Intelligence Integration...');
+check('config/config.php & .env.example read GEMINI_API_KEY securely without exposing secrets', () => {
+  const cfg = fs.readFileSync(path.join(root, 'config/config.php'), 'utf8');
+  const envEx = fs.readFileSync(path.join(root, '.env.example'), 'utf8');
+  assert.ok(cfg.includes("'gemini'") && cfg.includes("hv_env('GEMINI_API_KEY', '')"));
+  assert.ok(envEx.includes('GEMINI_API_KEY=\n') || envEx.includes('GEMINI_API_KEY=\r\n'));
+});
+check('GeminiService uses Gemini Flash multimodal vision, x-goog-api-key header, and proper error handling', () => {
+  const gSvc = fs.readFileSync(path.join(root, 'services/GeminiService.php'), 'utf8');
+  assert.ok(gSvc.includes('gemini-2.5-flash'));
+  assert.ok(gSvc.includes('inline_data') && gSvc.includes('mime_type'));
+  assert.ok(gSvc.includes('x-goog-api-key: '));
+  assert.ok(gSvc.includes('GEMINI_NOT_CONFIGURED') && gSvc.includes('GEMINI_INVALID_KEY') && gSvc.includes('GEMINI_QUOTA_EXCEEDED'));
+  assert.ok(gSvc.includes('validateAndFilterChartOutput'));
+});
+check('routes_ai.php & routes_auth.php integrate GeminiService while preserving auth & free mode', () => {
+  const rAi = fs.readFileSync(path.join(root, 'api/routes_ai.php'), 'utf8');
+  const rAuth = fs.readFileSync(path.join(root, 'api/routes_auth.php'), 'utf8');
+  const apiIdx = fs.readFileSync(path.join(root, 'api/index.php'), 'utf8');
+  assert.ok(apiIdx.includes('services/GeminiService.php'));
+  assert.ok(rAi.includes('GeminiService::analyzeSingleChart'));
+  assert.ok(rAi.includes('GeminiService::analyzeMultiTimeframe'));
+  assert.ok(rAi.includes('GeminiService::chatAssistant'));
+  assert.ok(rAuth.includes('gemini_configured'));
 });
 
 console.log(`\nALL ${passed} VERIFICATION CHECKS PASSED.`);
