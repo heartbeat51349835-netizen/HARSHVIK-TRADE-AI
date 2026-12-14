@@ -255,6 +255,13 @@ function handle_trading_routes(string $method, string $route): bool
         Response::success(null, 'Removed from watchlist.');
     }
 
+    if (preg_match('#^watchlist/(\d+)/pin$#', $route, $m) && ($method === 'PATCH' || $method === 'POST')) {
+        $user = Auth::requireUser();
+        Auth::verifyCsrf($user);
+        Database::execute('UPDATE watchlists SET is_favourite = NOT is_favourite WHERE id = ? AND user_id = ?', [(int)$m[1], (int)$user['id']]);
+        Response::success(null, 'Watchlist priority updated.');
+    }
+
     if ($route === 'alerts' && $method === 'POST') {
         $user = Auth::requireUser();
         Auth::verifyCsrf($user);

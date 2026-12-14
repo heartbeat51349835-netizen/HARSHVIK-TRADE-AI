@@ -279,17 +279,43 @@ function handle_ai_routes(string $method, string $route): bool
     if ($route === 'ai/analyses' && $method === 'GET') {
         $user = Auth::requireUser();
         AccessControlService::enforce($user, 'analysis_history');
+        $sortOrder = (($_GET['sort'] ?? 'newest') === 'oldest') ? 'ASC' : 'DESC';
+        $where = ['a.user_id = ?'];
+        $params = [(int)$user['id']];
+
+        $q = trim((string)($_GET['q'] ?? ''));
+        if ($q !== '') {
+            $where[] = '(a.instrument LIKE ? OR a.market_code LIKE ? OR a.timeframe LIKE ? OR a.market_bias LIKE ?)';
+            $like = '%' . $q . '%';
+            array_push($params, $like, $like, $like, $like);
+        }
+        $tfFilter = trim((string)($_GET['timeframe'] ?? ''));
+        if ($tfFilter !== '' && strtoupper($tfFilter) !== 'ALL') {
+            $where[] = 'a.timeframe = ?';
+            $params[] = $tfFilter;
+        }
+        $mktFilter = trim((string)($_GET['market'] ?? ''));
+        if ($mktFilter !== '' && strtoupper($mktFilter) !== 'ALL') {
+            $where[] = 'a.market_code = ?';
+            $params[] = $mktFilter;
+        }
+        if (($_GET['bookmarked'] ?? '') === '1') {
+            $where[] = 'a.is_bookmarked = 1';
+        }
+
+        $sqlWhere = implode(' AND ', $where);
+        $limit = max(1, min(200, (int)($_GET['limit'] ?? 100)));
         $rows = Database::fetchAll(
-            'SELECT a.id, a.uuid, a.analysis_type, a.market_code, a.instrument, a.timeframe, a.analysis_depth,
+            "SELECT a.id, a.uuid, a.analysis_type, a.market_code, a.instrument, a.timeframe, a.analysis_depth,
                     a.model_used, a.status, a.market_bias, a.billing_mode, a.is_bookmarked, a.primary_image_id, a.created_at,
                     u_img.chart_platform,
                     r.structured_json, r.annotations_json, r.mtf_breakdown_json
              FROM ai_analyses a
              LEFT JOIN uploaded_images u_img ON u_img.id = a.primary_image_id AND u_img.user_id = a.user_id
              LEFT JOIN analysis_reports r ON r.analysis_id = a.id
-             WHERE a.user_id = ?
-             ORDER BY a.id DESC LIMIT 50',
-            [(int)$user['id']]
+             WHERE {$sqlWhere}
+             ORDER BY a.id {$sortOrder} LIMIT {$limit}",
+            $params
         );
         foreach ($rows as &$row) {
             $row['report'] = json_decode((string)$row['structured_json'], true);
@@ -448,6 +474,20 @@ function handle_ai_routes(string $method, string $route): bool
             [$thread['id']]
         );
         Response::success(['thread' => $thread, 'messages' => $msgs]);
+    }
+
+    if (preg_match('#^ai/assistant/threads/([a-f0-9\-]{36})$#i', $route, $m) && $method === 'DELETE') {
+        $user = Auth::requireUser();
+        Auth::verifyCsrf($user);
+        $thread = Database::fetchOne(
+            'SELECT id FROM assistant_threads WHERE uuid = ? AND user_id = ? LIMIT 1',
+            [$m[1], (int)$user['id']]
+        );
+        if ($thread !== null) {
+            Database::execute('DELETE FROM assistant_messages WHERE thread_id = ?', [(int)$thread['id']]);
+            Database::execute('DELETE FROM assistant_threads WHERE id = ? AND user_id = ?', [(int)$thread['id'], (int)$user['id']]);
+        }
+        Response::success(null, 'Conversation cleared.');
     }
 
     if ($route === 'ai/assistant/chat' && $method === 'POST') {

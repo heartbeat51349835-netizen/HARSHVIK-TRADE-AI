@@ -417,4 +417,33 @@ check('Trading config includes Monthly (MN) timeframe & dynamic upload limit', (
   assert.ok(tr.includes("'MN'") && tr.includes("'Monthly'") && tr.includes('max_upload_mb'));
 });
 
+console.log('\n12. Verifying Phases 4-8 (Overview, Chart Intelligence, History, MTF/Assistant & Tools)...');
+check('Expanded Trading Calculators (Fibonacci, Pivots, MA, RSI, ATR, Sessions) pass deterministic math', () => {
+  const fib = calc.fibonacciRetracement({ swingHigh: 2500, swingLow: 2400, trend: 'UP' });
+  assert.equal(fib.equilibrium, 2450);
+  const piv = calc.pivotPoints({ high: 120, low: 100, close: 110 });
+  assert.equal(piv.pp, 110);
+  assert.equal(piv.r1, 120);
+  const ma = calc.movingAverageSummary({ valuesCsv: '100, 110, 120' });
+  assert.equal(ma.sma, 110);
+  const rsi = calc.rsiHelper({ closesCsv: '100, 102, 104, 106' });
+  assert.equal(rsi.rsi, 100);
+  const atr = calc.atrRiskGuide({ entryPrice: 100, atrValue: 2, multiplier: 1.5, direction: 'LONG' });
+  assert.equal(atr.suggestedStopLoss, 97);
+  const sess = calc.marketSessionsUtc();
+  assert.ok(Array.isArray(sess.sessions) && sess.sessions.length >= 5);
+});
+check('Overview 6 KPIs, Chart Intelligence depths, History search/pagination & Tools/Watchlist controls present', () => {
+  const dash = fs.readFileSync(path.join(root, 'assets/js/dashboard.js'), 'utf8');
+  const rAi = fs.readFileSync(path.join(root, 'api/routes_ai.php'), 'utf8');
+  const rTr = fs.readFileSync(path.join(root, 'api/routes_trading.php'), 'utf8');
+  assert.ok(dash.includes('Welcome back,') && dash.includes('hv-grid-6'));
+  assert.ok(dash.includes('value="basic"') && dash.includes('an-replace-img') && dash.includes('internal_external_liquidity'));
+  assert.ok(dash.includes('hist-search') && dash.includes('hist-pager'));
+  assert.ok(dash.includes('mtf-pre-swing') && dash.includes('asst-clear-btn'));
+  assert.ok(dash.includes('tool-search') && dash.includes('wl-search'));
+  assert.ok(rAi.includes("sortOrder = ((\$_GET['sort'] ?? 'newest') === 'oldest')") && rAi.includes("method === 'DELETE'"));
+  assert.ok(rTr.includes('/pin'));
+});
+
 console.log(`\nALL ${passed} VERIFICATION CHECKS PASSED.`);
