@@ -164,7 +164,7 @@ if (!function_exists('hv_config')) {
 
         $cached = [
             'app' => [
-                'name' => 'HARSHVIK AI',
+                'name' => 'HARSHVIK GROUP',
                 'env' => $appEnv,
                 'url' => rtrim(hv_env('APP_URL', $isProduction ? '' : 'http://localhost'), '/'),
                 'key' => hv_env('APP_KEY', ''),

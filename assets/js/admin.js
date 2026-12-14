@@ -1,5 +1,5 @@
 /**
- * HARSHVIK AI - Admin Control Center Controller
+ * HARSHVIK GROUP - Admin Control Center Controller
  */
 
 const HVAdmin = {

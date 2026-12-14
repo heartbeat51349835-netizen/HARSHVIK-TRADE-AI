@@ -1,5 +1,5 @@
 /**
- * HARSHVIK AI - Customer Dashboard Controller (All 13 Modules)
+ * HARSHVIK GROUP - Customer Dashboard Controller (All 13 Modules)
  */
 
 const HVDash = {
@@ -95,7 +95,8 @@ const HVDash = {
       watchlist: () => this.renderWatchlist(),
       tools: () => this.renderTools(),
       journal: () => this.renderJournal(),
-      history: () => this.renderHistory(),
+      history: () => this.renderHistory(false),
+      bookmarks: () => this.renderHistory(true),
       calendar: () => this.renderCalendar(),
       notifications: () => this.renderNotifications(),
       subscription: () => this.renderSubscription(),
@@ -204,10 +205,14 @@ const HVDash = {
   },
 
   renderRadarSvg(stats) {
-    const wr = Math.min(100, stats.win_rate || 20) / 100;
-    const rr = Math.min(100, (stats.avg_rr || 0.5) * 25) / 100;
-    const tr = Math.min(100, (stats.total_trades || 1) * 5) / 100;
-    const vals = [tr, rr, 0.6, wr, 0.55];
+    const total = Number(stats.total_trades || 0);
+    const wr = total > 0 ? Math.min(1, Math.max(0.08, (stats.win_rate || 0) / 100)) : 0.1;
+    const rr = total > 0 ? Math.min(1, Math.max(0.08, ((stats.avg_rr || 0) * 25) / 100)) : 0.1;
+    const tr = total > 0 ? Math.min(1, Math.max(0.08, (total * 5) / 100)) : 0.1;
+    const ddRatio = total > 0 ? Math.max(0.1, 1 - Math.min(0.9, (stats.max_drawdown || 0) / Math.max(1000, Math.abs(stats.net_pnl || 0) + 1000))) : 0.1;
+    const closed = Number(stats.winning_trades || 0) + Number(stats.losing_trades || 0);
+    const consistency = closed > 0 ? Math.min(1, Math.max(0.1, (Number(stats.winning_trades || 0) / closed) * 0.8 + (rr * 0.2))) : 0.1;
+    const vals = [tr, rr, ddRatio, wr, consistency];
     const pts = vals.map((v, i) => {
       const ang = (Math.PI * 2 * i / 5) - Math.PI / 2;
       const r = 18 + v * 58;
@@ -495,7 +500,7 @@ const HVDash = {
   async renderAssistant() {
     const main = document.getElementById('dash-main');
     main.innerHTML = `
-      <h1 style="margin:0 0 6px; font-size:24px;">HARSHVIK AI ASSISTANT</h1>
+      <h1 style="margin:0 0 6px; font-size:24px;">HARSHVIK GROUP ASSISTANT</h1>
       <p style="color:var(--text-secondary); margin:0 0 14px;">Context-aware SMC/ICT conversational assistant linked to your uploaded chart analyses.</p>
       ${this.renderEntitlementBanner('ai_trading_assistant')}
 
@@ -897,18 +902,27 @@ const HVDash = {
     });
   },
 
-  // 9. ANALYSIS HISTORY
-  async renderHistory() {
+  // 9. ANALYSIS HISTORY & BOOKMARKS
+  async renderHistory(onlyBookmarks = false) {
     const main = document.getElementById('dash-main');
     const res = await HVApi.get('ai/analyses');
     this.state.analyses = res.data || [];
+    const list = onlyBookmarks ? this.state.analyses.filter(a => Number(a.is_bookmarked) === 1) : this.state.analyses;
     main.innerHTML = `
-      <h1 style="margin:0 0 16px; font-size:24px;">Analysis History & Bookmarks</h1>
+      <div class="hv-flex-between" style="margin-bottom:16px;">
+        <h1 style="margin:0; font-size:24px;">${onlyBookmarks ? 'Bookmarked Analyses' : 'Analysis History & Bookmarks'}</h1>
+        <div class="hv-tabs">
+          <button class="hv-tab ${!onlyBookmarks ? 'active' : ''}" onclick="HVDash.renderHistory(false)">All Reports</button>
+          <button class="hv-tab ${onlyBookmarks ? 'active' : ''}" onclick="HVDash.renderHistory(true)">Bookmarked</button>
+        </div>
+      </div>
       <div class="hv-table-wrap">
         <table class="hv-table">
           <thead><tr><th>Date</th><th>Market / Instrument</th><th>Type / TF</th><th>Bias</th><th>Billing</th><th>Actions</th></tr></thead>
           <tbody>
-            ${this.state.analyses.map((a, idx) => `
+            ${list.map((a) => {
+              const idx = this.state.analyses.indexOf(a);
+              return `
               <tr>
                 <td>${HVApi.escapeHtml(a.created_at)}</td>
                 <td><strong>${HVApi.escapeHtml(a.instrument)}</strong> (${HVApi.escapeHtml(a.market_code)})</td>
@@ -917,10 +931,10 @@ const HVDash = {
                 <td><span class="hv-badge">${HVApi.escapeHtml(a.billing_mode)}</span></td>
                 <td style="display:flex; gap:6px;">
                   <button class="btn btn-secondary btn-sm" onclick="HVDash.openHistoryDetail(${idx})">Inspect</button>
-                  <button class="btn btn-ghost btn-sm" onclick="HVApi.post('ai/analyses/${a.uuid}/bookmark').then(()=>HVDash.renderHistory())">${a.is_bookmarked ? '★' : '☆'}</button>
+                  <button class="btn btn-ghost btn-sm" onclick="HVApi.post('ai/analyses/${a.uuid}/bookmark').then(()=>HVDash.renderHistory(${onlyBookmarks}))">${a.is_bookmarked ? '★' : '☆'}</button>
                 </td>
-              </tr>
-            `).join('') || '<tr><td colspan="6" style="color:var(--text-muted);">No analyses stored yet.</td></tr>'}
+              </tr>`;
+            }).join('') || `<tr><td colspan="6" style="color:var(--text-muted);">${onlyBookmarks ? 'No bookmarked analyses yet.' : 'No analyses stored yet.'}</td></tr>`}
           </tbody>
         </table>
       </div>
@@ -1063,7 +1077,7 @@ const HVDash = {
         key: o.key_id,
         amount: o.amount_paise,
         currency: o.currency,
-        name: 'HARSHVIK AI',
+        name: 'HARSHVIK GROUP',
         description: `${paymentType}: ${targetSlug}`,
         order_id: o.order_id,
         handler: async (resp) => {

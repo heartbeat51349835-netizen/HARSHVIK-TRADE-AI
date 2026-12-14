@@ -39,7 +39,7 @@ if ($route === '') {
 
 try {
     if ($route === 'health') {
-        Response::success(['status' => 'healthy', 'platform' => 'HARSHVIK AI', 'time' => gmdate('c')]);
+        Response::success(['status' => 'healthy', 'platform' => 'HARSHVIK GROUP', 'time' => gmdate('c')]);
     }
 
     if (handle_auth_routes($method, $route)) {

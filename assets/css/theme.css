@@ -1,9 +1,8 @@
 /* ============================================================================
-   HARSHVIK AI - REFERENCE-BASED CARBON OBSIDIAN DESIGN SYSTEM
-   Faithfully derived from the owner's reference UI:
-   - Deep obsidian canvas (#08090a) & charcoal cards (#111215 / #141519)
-   - Crisp 1px hairline borders (#202227 / #262930)
-   - Crisp solid white primary CTAs (#ffffff bg / #0a0a0c text)
+   HARSHVIK GROUP - MINIMAL INSTITUTIONAL CARBON OBSIDIAN DESIGN SYSTEM
+   - Deep obsidian canvas (#08090a) & charcoal cards (#111215 / #16181c)
+   - Crisp 1px hairline borders (#202227 / #2c2f37)
+   - Crisp solid white primary CTAs (#ffffff bg / #090a0c text)
    - Micro uppercase muted labels (#717580) & tabular-nums metrics
    - Surgical green (#22c55e) & coral red (#ef4444) market semantics
    ============================================================================ */
@@ -217,6 +216,21 @@ img {
   border-radius: var(--radius-md);
   padding: 20px;
   box-shadow: var(--shadow-card);
+  transition: border-color 0.2s ease, transform 0.2s ease;
+}
+
+.hv-card-interactive:hover {
+  border-color: var(--border-strong);
+  transform: translateY(-1px);
+}
+
+@keyframes hvFadeIn {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.hv-fade-in {
+  animation: hvFadeIn 0.25s ease-out both;
 }
 
 .hv-card-compact {

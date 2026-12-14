@@ -67,7 +67,7 @@ const requiredFiles = [
   'services/SmsOtpService.php', 'services/GoogleOAuthService.php', 'services/RazorpayService.php', 'services/OpenAIService.php', 'services/MarketDataService.php',
   'api/index.php', 'api/routes_auth.php', 'api/routes_billing.php', 'api/routes_ai.php', 'api/routes_trading.php', 'api/routes_admin.php',
   'assets/css/theme.css', 'assets/js/api.js', 'assets/js/calculators.js', 'assets/js/annotator.js', 'assets/js/public-shell.js', 'assets/js/dashboard.js', 'assets/js/admin.js',
-  'assets/images/hero-terminal.jpg', 'assets/images/ai-vision-scan.jpg', 'assets/images/smc-architecture.jpg',
+  'assets/images/hero-terminal.jpg', 'assets/images/ai-vision-scan.jpg', 'assets/images/smc-architecture.jpg', 'assets/images/favicon.svg',
   'index.html', 'about.html', 'ai-analysis.html', 'features.html', 'tools.html', 'pricing.html', 'how-it-works.html',
   'contact.html', 'faq.html', 'login.html', 'register.html', 'admin-login.html', 'terms.html', 'privacy.html', 'risk-disclaimer.html',
   'dashboard/index.html', 'admin/index.html',
@@ -88,6 +88,8 @@ for (const hf of htmlFiles) {
   check(`Links & responsive meta valid in ${hf}`, () => {
     const content = fs.readFileSync(path.join(root, hf), 'utf8');
     assert.ok(content.includes('name="viewport"'), `Missing viewport meta in ${hf}`);
+    assert.ok(content.includes('favicon.svg'), `Missing favicon link in ${hf}`);
+    assert.ok(content.includes('HARSHVIK GROUP'), `Missing HARSHVIK GROUP brand in ${hf}`);
     const hrefMatches = [...content.matchAll(/href="(\/[^"#?]+)"/g)];
     for (const m of hrefMatches) {
       let target = m[1].slice(1);
