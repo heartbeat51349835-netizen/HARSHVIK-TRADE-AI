@@ -13,6 +13,7 @@ require_once ROOT_PATH . '/core/AuditLogger.php';
 require_once ROOT_PATH . '/core/Auth.php';
 require_once ROOT_PATH . '/core/AccessControlService.php';
 require_once ROOT_PATH . '/core/EntitlementService.php';
+require_once ROOT_PATH . '/core/SchemaHelper.php';
 
 require_once ROOT_PATH . '/services/SmsOtpService.php';
 require_once ROOT_PATH . '/services/GoogleOAuthService.php';

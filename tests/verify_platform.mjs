@@ -446,4 +446,26 @@ check('Overview 6 KPIs, Chart Intelligence depths, History search/pagination & T
   assert.ok(rTr.includes('/pin'));
 });
 
+console.log('\n13. Verifying Phases 9-11 (Journal Upgrades, Signals Centre, Economic Calendar & Migration 006)...');
+check('Migration 006_master_platform_upgrade.sql and SchemaHelper are additive & compatible', () => {
+  const mig6 = fs.readFileSync(path.join(root, 'database/migrations/006_master_platform_upgrade.sql'), 'utf8');
+  const sh = fs.readFileSync(path.join(root, 'core/SchemaHelper.php'), 'utf8');
+  assert.ok(mig6.includes('trading_signals') && mig6.includes('portfolio_holdings') && mig6.includes('backtest_runs') && mig6.includes('academy_progress'));
+  assert.ok(mig6.includes('lot_size') && mig6.includes('setup_type') && mig6.includes('emotional_state'));
+  assert.ok(!/\b(DROP\s+TABLE|TRUNCATE\s+TABLE|DELETE\s+FROM)\b/i.test(mig6));
+  assert.ok(sh.includes('ensureSignalsSchema') && sh.includes('ensureJournalCols') && sh.includes('ensurePortfolioSchema'));
+});
+check('Trading Signals, Journal edit/stats, AI signal formatter & Calendar filters implemented', () => {
+  const rTr = fs.readFileSync(path.join(root, 'api/routes_trading.php'), 'utf8');
+  const rAdm = fs.readFileSync(path.join(root, 'api/routes_admin.php'), 'utf8');
+  const gSvc = fs.readFileSync(path.join(root, 'services/GeminiService.php'), 'utf8');
+  const dash = fs.readFileSync(path.join(root, 'assets/js/dashboard.js'), 'utf8');
+  const admJs = fs.readFileSync(path.join(root, 'assets/js/admin.js'), 'utf8');
+  assert.ok(rTr.includes('public/signals') && rTr.includes("route === 'signals'") && rTr.includes('profit_factor'));
+  assert.ok(rAdm.includes('admin/signals') && rAdm.includes('DUPLICATE_SIGNAL'));
+  assert.ok(gSvc.includes('formatTradingSignal'));
+  assert.ok(dash.includes('j-lot') && dash.includes('j-emo') && dash.includes('sig-cards-grid') && dash.includes('cal-impact'));
+  assert.ok(admJs.includes('renderSignalsAdmin'));
+});
+
 console.log(`\nALL ${passed} VERIFICATION CHECKS PASSED.`);

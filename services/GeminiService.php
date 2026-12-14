@@ -484,6 +484,57 @@ class GeminiService
     }
 
     /**
+     * Structure a trading signal for cleaner readability WITHOUT changing direction, entry, SL, TP, or any numerical level.
+     */
+    public static function formatTradingSignal(string $rawText, int $adminUserId): array
+    {
+        self::requireConfigured();
+        $aiCfg = self::getActiveConfig();
+        $inst = $aiCfg['instruction'];
+        $model = self::resolveModel((string)($inst['openai_model'] ?? ''));
+
+        $sys = "You are a strict financial signal parser & formatter for HARSHVIK GROUP.\n" .
+            "CRITICAL RULE: NEVER alter, round, recalculate, invent, or guess trading direction, entry price, stop loss, take profit, timeframe, or any number present in the original message.\n" .
+            "Improve formatting and readability only.\n" .
+            "Return strictly valid JSON with keys:\n" .
+            "- market_code: 'FOREX'|'CRYPTO'|'INDIAN'|'COMMODITIES'|'US_EQUITIES'\n" .
+            "- instrument: string (e.g. XAUUSD, EURUSD, NIFTY 50, BTCUSDT)\n" .
+            "- timeframe: string (e.g. 15M, 1H, 4H, D1)\n" .
+            "- direction: 'BUY'|'SELL'\n" .
+            "- entry_price: exact string from input (or '')\n" .
+            "- stop_loss: exact string from input (or '')\n" .
+            "- take_profit_1: exact string from input (or '')\n" .
+            "- take_profit_2: exact string from input (or '')\n" .
+            "- take_profit_3: exact string from input (or '')\n" .
+            "- risk_note: concise factual note preserving risk context\n" .
+            "- formatted_message: clean readable markdown-free summary preserving all original numerical values identically";
+
+        $payload = self::buildPayload(
+            $sys,
+            [['role' => 'user', 'parts' => [['text' => "Original signal text:\n" . $rawText]]]],
+            0.05,
+            1200,
+            true
+        );
+        $resp = self::executeModelCall($model, $payload, $adminUserId, 'trading_signals', true);
+        $parsed = self::decodeJsonContent($resp['text']) ?? [];
+
+        return [
+            'market_code' => Security::sanitizeText((string)($parsed['market_code'] ?? 'FOREX'), 32) ?: 'FOREX',
+            'instrument' => Security::sanitizeText((string)($parsed['instrument'] ?? ''), 64),
+            'timeframe' => Security::sanitizeText((string)($parsed['timeframe'] ?? '1H'), 16) ?: '1H',
+            'direction' => strtoupper(Security::sanitizeText((string)($parsed['direction'] ?? 'BUY'), 16)) ?: 'BUY',
+            'entry_price' => Security::sanitizeText((string)($parsed['entry_price'] ?? ''), 64),
+            'stop_loss' => Security::sanitizeText((string)($parsed['stop_loss'] ?? ''), 64),
+            'take_profit_1' => Security::sanitizeText((string)($parsed['take_profit_1'] ?? ''), 64),
+            'take_profit_2' => Security::sanitizeText((string)($parsed['take_profit_2'] ?? ''), 64),
+            'take_profit_3' => Security::sanitizeText((string)($parsed['take_profit_3'] ?? ''), 64),
+            'risk_note' => Security::sanitizeText((string)($parsed['risk_note'] ?? ''), 400),
+            'formatted_message' => Security::sanitizeText((string)($parsed['formatted_message'] ?? $rawText), 2000),
+        ];
+    }
+
+    /**
      * Live server-side verification helper (ListModels + real chart image generateContent).
      * Never exposes API keys or alters customer/user tables.
      */

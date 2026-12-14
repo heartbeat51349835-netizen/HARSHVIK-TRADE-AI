@@ -1613,77 +1613,177 @@ const HVDash = {
     }
   },
 
-  // 8. TRADING JOURNAL
+  // 8. TRADING JOURNAL (Lot Size, Setup Type, Emotional State, Edit/Close, Profit Factor & Monthly Breakdown)
   async renderJournal() {
     const main = document.getElementById('dash-main');
     const res = await HVApi.get('journal');
-    const s = res.data.stats;
+    const s = res.data.stats || {};
+    const entries = res.data.entries || [];
+    const stratEntries = Object.entries(s.strategy_breakdown || {});
+    const monthEntries = Object.entries(s.monthly_breakdown || {});
+
     main.innerHTML = `
-      <h1 style="margin:0 0 6px; font-size:24px;">Trading Journal & Performance</h1>
-      <p style="color:var(--text-secondary); margin:0 0 14px;">Historical journal metrics track execution discipline and are not a guarantee of future profitability.</p>
+      <h1 style="margin:0 0 6px; font-size:24px;">Trading Journal &amp; Performance</h1>
+      <p style="color:var(--text-secondary); margin:0 0 14px;">Log executions, setup quality, and trading psychology. Historical journal metrics never guarantee future profitability.</p>
       ${this.renderEntitlementBanner('trading_journal')}
 
-      <div class="hv-grid-4" style="margin-bottom:16px;">
-        <div class="hv-card hv-card-compact"><div class="hv-micro-label">Total Trades</div><div class="hv-metric-value">${s.total_trades}</div></div>
-        <div class="hv-card hv-card-compact"><div class="hv-micro-label">Win Rate</div><div class="hv-metric-value">${s.win_rate}%</div></div>
-        <div class="hv-card hv-card-compact"><div class="hv-micro-label">Avg R:R</div><div class="hv-metric-value">${s.avg_rr}</div></div>
-        <div class="hv-card hv-card-compact"><div class="hv-micro-label">Net PnL / Max DD</div><div class="hv-metric-value">${s.net_pnl} <span style="font-size:13px; color:var(--text-muted);">/ -${s.max_drawdown}</span></div></div>
+      <div class="hv-grid-6" style="margin-bottom:16px;">
+        <div class="hv-card hv-card-compact"><div class="hv-micro-label">Total Trades</div><div class="hv-metric-value">${s.total_trades || 0}</div></div>
+        <div class="hv-card hv-card-compact"><div class="hv-micro-label">Win Rate</div><div class="hv-metric-value">${s.win_rate || 0}%</div></div>
+        <div class="hv-card hv-card-compact"><div class="hv-micro-label">Avg R:R</div><div class="hv-metric-value">${s.avg_rr || 0}</div></div>
+        <div class="hv-card hv-card-compact"><div class="hv-micro-label">Profit Factor</div><div class="hv-metric-value">${s.profit_factor ?? 0}</div></div>
+        <div class="hv-card hv-card-compact"><div class="hv-micro-label">Net PnL</div><div class="hv-metric-value" style="color:${Number(s.net_pnl) >= 0 ? 'var(--bullish)' : 'var(--bearish)'};">${Number(s.net_pnl) >= 0 ? '+' : ''}${s.net_pnl || 0}</div></div>
+        <div class="hv-card hv-card-compact"><div class="hv-micro-label">Max Drawdown</div><div class="hv-metric-value">-${s.max_drawdown || 0}</div></div>
       </div>
 
       <div class="hv-card" style="margin-bottom:16px;">
-        <h3 style="margin:0 0 12px;">Record Trade</h3>
+        <div class="hv-flex-between" style="margin-bottom:12px;">
+          <h3 id="j-form-title" style="margin:0;">Record Trade</h3>
+          <button type="button" id="j-cancel-edit" class="btn btn-ghost btn-sm" style="display:none;">Cancel Edit</button>
+        </div>
         <form id="j-form" class="hv-grid-4" style="gap:10px;">
+          <input type="hidden" id="j-edit-id" value="" />
           <input id="j-inst" class="hv-input" placeholder="Instrument (XAUUSD)" required />
           <select id="j-dir" class="hv-select"><option>LONG</option><option>SHORT</option></select>
           <input id="j-tf" class="hv-input" value="15M" placeholder="Timeframe" />
           <input id="j-strat" class="hv-input" value="SMC Order Block" placeholder="Strategy" />
+          <input id="j-setup" class="hv-input" placeholder="Setup Type (BOS + FVG)" />
+          <input id="j-lot" type="number" step="any" class="hv-input" placeholder="Lot / Qty (e.g. 0.50)" />
           <input id="j-entry" type="number" step="any" class="hv-input" placeholder="Entry Price" required />
           <input id="j-sl" type="number" step="any" class="hv-input" placeholder="Stop Loss" required />
           <input id="j-exit" type="number" step="any" class="hv-input" placeholder="Exit Price" />
           <input id="j-pnl" type="number" step="any" class="hv-input" placeholder="PnL Amount" />
           <select id="j-res" class="hv-select"><option>WIN</option><option>LOSS</option><option>BREAKEVEN</option><option>OPEN</option></select>
-          <input id="j-notes" class="hv-input" placeholder="Notes / Confluence" style="grid-column:span 2;" />
-          <button type="submit" class="btn btn-primary">Save Trade</button>
+          <select id="j-emo" class="hv-select">
+            <option value="">Emotion / Mindset</option>
+            <option value="Disciplined">Disciplined</option>
+            <option value="Calm / Objective">Calm / Objective</option>
+            <option value="FOMO">FOMO</option>
+            <option value="Impatient">Impatient</option>
+            <option value="Revenge Trade">Revenge Trade</option>
+          </select>
+          <input id="j-notes" class="hv-input" placeholder="Notes / Confluence" style="grid-column:span 3;" />
+          <button type="submit" id="j-submit-btn" class="btn btn-primary">Save Trade</button>
         </form>
       </div>
 
-      <div class="hv-table-wrap">
+      <div class="hv-table-wrap" style="margin-bottom:18px;">
         <table class="hv-table">
-          <thead><tr><th>Date</th><th>Instrument</th><th>Side</th><th>TF</th><th>Entry / SL / Exit</th><th>R:R</th><th>PnL</th><th>Result</th><th></th></tr></thead>
+          <thead><tr><th>Date</th><th>Instrument / Setup</th><th>Side / TF</th><th>Entry / SL / Exit</th><th>Lot</th><th>R:R</th><th>PnL</th><th>Result</th><th>Actions</th></tr></thead>
           <tbody>
-            ${(res.data.entries || []).map(e => `
+            ${entries.map(e => `
               <tr>
-                <td>${HVApi.escapeHtml(e.traded_at)}</td>
-                <td><strong>${HVApi.escapeHtml(e.instrument)}</strong><div style="font-size:11px; color:var(--text-muted);">${HVApi.escapeHtml(e.strategy)}</div></td>
-                <td><span class="hv-badge ${e.direction === 'LONG' ? 'hv-badge-bullish' : 'hv-badge-bearish'}">${e.direction}</span></td>
-                <td>${HVApi.escapeHtml(e.timeframe)}</td>
+                <td class="tabular-nums" style="font-size:12px;">${HVApi.escapeHtml(e.traded_at)}</td>
+                <td>
+                  <strong>${HVApi.escapeHtml(e.instrument)}</strong>
+                  <div style="font-size:11px; color:var(--text-muted);">${HVApi.escapeHtml(e.strategy)}${e.setup_type ? ' &bull; ' + HVApi.escapeHtml(e.setup_type) : ''}${e.emotional_state ? ' &bull; ' + HVApi.escapeHtml(e.emotional_state) : ''}</div>
+                </td>
+                <td><span class="hv-badge ${e.direction === 'LONG' ? 'hv-badge-bullish' : 'hv-badge-bearish'}">${e.direction}</span> <span class="hv-badge">${HVApi.escapeHtml(e.timeframe)}</span></td>
                 <td class="tabular-nums">${e.entry_price} / ${e.stop_loss} / ${e.exit_price ?? '—'}</td>
+                <td class="tabular-nums">${e.lot_size ?? '—'}</td>
                 <td class="tabular-nums">${e.rr_achieved ?? '—'}</td>
-                <td class="tabular-nums">${e.pnl_amount ?? '—'}</td>
+                <td class="tabular-nums" style="color:${Number(e.pnl_amount) > 0 ? 'var(--bullish)' : Number(e.pnl_amount) < 0 ? 'var(--bearish)' : ''};">${e.pnl_amount ?? '—'}</td>
                 <td><span class="hv-badge">${e.result}</span></td>
-                <td><button class="btn btn-ghost btn-sm" onclick="HVApi.del('journal/${e.id}').then(()=>HVDash.renderJournal())">Delete</button></td>
+                <td style="display:flex; gap:6px;">
+                  <button type="button" class="btn btn-secondary btn-sm j-edit-btn" data-id="${e.id}">Edit</button>
+                  <button type="button" class="btn btn-ghost btn-sm" onclick="HVApi.del('journal/${e.id}').then(()=>HVDash.renderJournal())">Delete</button>
+                </td>
               </tr>
             `).join('') || '<tr><td colspan="9" style="color:var(--text-muted);">No journal entries recorded yet.</td></tr>'}
           </tbody>
         </table>
       </div>
+
+      ${(stratEntries.length || monthEntries.length) ? `
+        <div class="hv-grid-2">
+          <div class="hv-card">
+            <h3 style="margin:0 0 10px; font-size:15px;">Performance by Strategy</h3>
+            <div class="hv-table-wrap"><table class="hv-table">
+              <thead><tr><th>Strategy</th><th>Trades</th><th>Win %</th><th>Net PnL</th></tr></thead>
+              <tbody>
+                ${stratEntries.map(([name, st]) => `
+                  <tr><td>${HVApi.escapeHtml(name)}</td><td class="tabular-nums">${st.trades}</td><td class="tabular-nums">${st.trades ? Math.round((st.wins / st.trades) * 100) : 0}%</td><td class="tabular-nums">${Math.round(st.net_pnl * 100) / 100}</td></tr>
+                `).join('')}
+              </tbody>
+            </table></div>
+          </div>
+          <div class="hv-card">
+            <h3 style="margin:0 0 10px; font-size:15px;">Monthly Performance Breakdown</h3>
+            <div class="hv-table-wrap"><table class="hv-table">
+              <thead><tr><th>Month</th><th>Trades</th><th>Win %</th><th>Net PnL</th></tr></thead>
+              <tbody>
+                ${monthEntries.map(([mo, st]) => `
+                  <tr><td>${HVApi.escapeHtml(mo)}</td><td class="tabular-nums">${st.trades}</td><td class="tabular-nums">${st.trades ? Math.round((st.wins / st.trades) * 100) : 0}%</td><td class="tabular-nums">${Math.round(st.net_pnl * 100) / 100}</td></tr>
+                `).join('')}
+              </tbody>
+            </table></div>
+          </div>
+        </div>
+      ` : ''}
     `;
+
+    const resetEdit = () => {
+      document.getElementById('j-edit-id').value = '';
+      document.getElementById('j-form-title').textContent = 'Record Trade';
+      document.getElementById('j-submit-btn').textContent = 'Save Trade';
+      document.getElementById('j-cancel-edit').style.display = 'none';
+      document.getElementById('j-form').reset();
+      document.getElementById('j-tf').value = '15M';
+      document.getElementById('j-strat').value = 'SMC Order Block';
+    };
+    document.getElementById('j-cancel-edit').addEventListener('click', resetEdit);
+
+    document.querySelectorAll('.j-edit-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const entry = entries.find(x => String(x.id) === String(btn.dataset.id));
+        if (!entry) return;
+        document.getElementById('j-edit-id').value = entry.id;
+        document.getElementById('j-form-title').textContent = `Edit Trade #${entry.id} (${entry.instrument})`;
+        document.getElementById('j-submit-btn').textContent = 'Update Trade';
+        document.getElementById('j-cancel-edit').style.display = 'inline-flex';
+        document.getElementById('j-inst').value = entry.instrument || '';
+        document.getElementById('j-dir').value = entry.direction || 'LONG';
+        document.getElementById('j-tf').value = entry.timeframe || '15M';
+        document.getElementById('j-strat').value = entry.strategy || '';
+        document.getElementById('j-setup').value = entry.setup_type || '';
+        document.getElementById('j-lot').value = entry.lot_size ?? '';
+        document.getElementById('j-entry').value = entry.entry_price ?? '';
+        document.getElementById('j-sl').value = entry.stop_loss ?? '';
+        document.getElementById('j-exit').value = entry.exit_price ?? '';
+        document.getElementById('j-pnl').value = entry.pnl_amount ?? '';
+        document.getElementById('j-res').value = entry.result || 'OPEN';
+        document.getElementById('j-emo').value = entry.emotional_state || '';
+        document.getElementById('j-notes').value = entry.notes || '';
+        document.getElementById('j-form').scrollIntoView({ behavior: 'smooth', block: 'center' });
+      });
+    });
 
     document.getElementById('j-form').addEventListener('submit', async (ev) => {
       ev.preventDefault();
+      const editId = document.getElementById('j-edit-id').value.trim();
+      const payload = {
+        instrument: document.getElementById('j-inst').value,
+        direction: document.getElementById('j-dir').value,
+        timeframe: document.getElementById('j-tf').value,
+        strategy: document.getElementById('j-strat').value,
+        setup_type: document.getElementById('j-setup').value,
+        lot_size: document.getElementById('j-lot').value,
+        entry_price: document.getElementById('j-entry').value,
+        stop_loss: document.getElementById('j-sl').value,
+        exit_price: document.getElementById('j-exit').value,
+        pnl_amount: document.getElementById('j-pnl').value,
+        result: document.getElementById('j-res').value,
+        emotional_state: document.getElementById('j-emo').value,
+        notes: document.getElementById('j-notes').value,
+      };
       try {
-        await HVApi.post('journal', {
-          instrument: document.getElementById('j-inst').value,
-          direction: document.getElementById('j-dir').value,
-          timeframe: document.getElementById('j-tf').value,
-          strategy: document.getElementById('j-strat').value,
-          entry_price: document.getElementById('j-entry').value,
-          stop_loss: document.getElementById('j-sl').value,
-          exit_price: document.getElementById('j-exit').value,
-          pnl_amount: document.getElementById('j-pnl').value,
-          result: document.getElementById('j-res').value,
-          notes: document.getElementById('j-notes').value,
-        });
+        if (editId) {
+          await HVApi.patch(`journal/${editId}`, payload);
+          HVApi.toast('Journal entry updated.', 'success');
+        } else {
+          await HVApi.post('journal', payload);
+          HVApi.toast('Trade recorded in journal.', 'success');
+        }
         await this.refreshEntitlements();
         this.renderJournal();
       } catch (err) { HVApi.toast(err.message, 'error'); }
@@ -1917,34 +2017,74 @@ const HVDash = {
     }
   },
 
-  // 10. ECONOMIC CALENDAR
+  // 10. ECONOMIC CALENDAR (Date/Currency/Impact Filters + Timestamp Separation)
   async renderCalendar() {
     const main = document.getElementById('dash-main');
     const res = await HVApi.get('market/economic-calendar');
     const d = res.data;
+    const events = Array.isArray(d.events) ? d.events : [];
+    const countries = [...new Set(events.map(ev => ev.country).filter(Boolean))];
+
     main.innerHTML = `
-      <h1 style="margin:0 0 8px; font-size:24px;">Economic Calendar & Macro Events</h1>
-      <p style="color:var(--text-secondary); margin:0 0 16px;">Published macroeconomic event schedule clearly separated from AI chart interpretation.</p>
+      <div class="hv-flex-between" style="margin-bottom:8px; flex-wrap:wrap; gap:8px;">
+        <div>
+          <h1 style="margin:0 0 4px; font-size:24px;">Economic Calendar &amp; Macro Events</h1>
+          <p style="color:var(--text-secondary); margin:0;">Published macroeconomic schedule clearly separated from AI chart interpretation.</p>
+        </div>
+        <span class="hv-badge">Refreshed: ${HVApi.escapeHtml(new Date().toISOString().slice(0, 16).replace('T', ' ') + ' UTC')}</span>
+      </div>
       ${!d.connected ? `<div class="hv-banner hv-banner-paid" style="margin-bottom:16px;">${HVApi.escapeHtml(d.message)}</div>` : ''}
+
+      <div class="hv-card hv-card-compact" style="margin-bottom:14px;">
+        <div class="hv-grid-3" style="gap:10px;">
+          <input id="cal-search" class="hv-input" placeholder="Search event name..." />
+          <select id="cal-country" class="hv-select">
+            <option value="ALL">All Countries / Currencies</option>
+            ${countries.map(c => `<option value="${HVApi.escapeHtml(c)}">${HVApi.escapeHtml(c)}</option>`).join('')}
+          </select>
+          <select id="cal-impact" class="hv-select">
+            <option value="ALL">All Impact Levels</option>
+            <option value="HIGH">HIGH Impact Only</option>
+            <option value="MEDIUM">MEDIUM Impact</option>
+            <option value="LOW">LOW Impact</option>
+          </select>
+        </div>
+      </div>
+
       <div class="hv-table-wrap">
         <table class="hv-table">
           <thead><tr><th>Date/Time (UTC)</th><th>Country</th><th>Event</th><th>Impact</th><th>Previous</th><th>Forecast</th><th>Actual</th></tr></thead>
-          <tbody>
-            ${(d.events || []).map(ev => `
-              <tr>
-                <td class="tabular-nums">${HVApi.escapeHtml(ev.datetime_utc)}</td>
-                <td>${HVApi.escapeHtml(ev.country)}</td>
-                <td><strong>${HVApi.escapeHtml(ev.event)}</strong></td>
-                <td><span class="hv-badge ${ev.impact === 'HIGH' ? 'hv-badge-bearish' : ''}">${HVApi.escapeHtml(ev.impact)}</span></td>
-                <td class="tabular-nums">${HVApi.escapeHtml(ev.previous)}</td>
-                <td class="tabular-nums">${HVApi.escapeHtml(ev.forecast)}</td>
-                <td class="tabular-nums">${HVApi.escapeHtml(ev.actual)}</td>
-              </tr>
-            `).join('') || '<tr><td colspan="7" style="color:var(--text-muted);">Connect FINNHUB_API_KEY or TRADING_ECONOMICS_KEY in .env to stream live calendar events.</td></tr>'}
-          </tbody>
+          <tbody id="cal-tbody"></tbody>
         </table>
       </div>
     `;
+
+    const drawCal = () => {
+      const q = (document.getElementById('cal-search').value || '').trim().toLowerCase();
+      const country = document.getElementById('cal-country').value;
+      const impact = document.getElementById('cal-impact').value;
+      const filtered = events.filter(ev => {
+        if (country !== 'ALL' && ev.country !== country) return false;
+        if (impact !== 'ALL' && String(ev.impact || '').toUpperCase() !== impact) return false;
+        if (q && !String(ev.event || '').toLowerCase().includes(q)) return false;
+        return true;
+      });
+      document.getElementById('cal-tbody').innerHTML = filtered.map(ev => `
+        <tr>
+          <td class="tabular-nums">${HVApi.escapeHtml(ev.datetime_utc)}</td>
+          <td>${HVApi.escapeHtml(ev.country)}</td>
+          <td><strong>${HVApi.escapeHtml(ev.event)}</strong></td>
+          <td><span class="hv-badge ${ev.impact === 'HIGH' ? 'hv-badge-bearish' : ev.impact === 'MEDIUM' ? 'hv-badge-warning' : ''}">${HVApi.escapeHtml(ev.impact)}</span></td>
+          <td class="tabular-nums">${HVApi.escapeHtml(ev.previous)}</td>
+          <td class="tabular-nums">${HVApi.escapeHtml(ev.forecast)}</td>
+          <td class="tabular-nums">${HVApi.escapeHtml(ev.actual)}</td>
+        </tr>
+      `).join('') || `<tr><td colspan="7" style="color:var(--text-muted);">${d.connected ? 'No events match selected filters.' : 'Connect FINNHUB_API_KEY or TRADING_ECONOMICS_KEY in .env to stream live calendar events.'}</td></tr>`;
+    };
+    ['cal-search', 'cal-country', 'cal-impact'].forEach(id => {
+      document.getElementById(id).addEventListener(id === 'cal-search' ? 'input' : 'change', drawCal);
+    });
+    drawCal();
   },
 
   // 11. NOTIFICATIONS
@@ -1967,13 +2107,74 @@ const HVDash = {
     `;
   },
 
-  // TRADING SIGNALS CENTRE (Full module implemented in Phase 10)
-  renderSignals() {
-    document.getElementById('dash-main').innerHTML = `
-      <h1 style="margin:0 0 8px; font-size:24px;">Trading Signals Centre</h1>
-      <p style="color:var(--text-secondary); margin:0 0 18px;">Structured institutional trade setups reviewed and published by HARSHVIK GROUP analysts.</p>
-      <div class="hv-card"><div style="color:var(--text-muted); font-size:13px;">Loading Trading Signals Centre in next module rollout...</div></div>
-    `;
+  // TRADING SIGNALS CENTRE (Admin-Reviewed & Approved Signals)
+  async renderSignals() {
+    const main = document.getElementById('dash-main');
+    main.innerHTML = '<div class="hv-card"><div class="hv-micro-label">Loading Trading Signals Centre...</div></div>';
+    try {
+      const res = await HVApi.get('signals');
+      const signals = res.data || [];
+      main.innerHTML = `
+        <div class="hv-flex-between" style="margin-bottom:14px; flex-wrap:wrap; gap:10px;">
+          <div>
+            <h1 style="margin:0 0 4px; font-size:24px;">Trading Signals Centre</h1>
+            <p style="color:var(--text-secondary); margin:0; font-size:13.5px;">Verified setups preserving exact numerical Entry, Stop Loss, and Take Profit levels. Educational reference only.</p>
+          </div>
+          <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <select id="sig-mkt-filter" class="hv-select" style="width:140px;"><option value="ALL">All Markets</option><option>FOREX</option><option>COMMODITIES</option><option>INDIAN</option><option>CRYPTO</option><option>US_EQUITIES</option></select>
+            <select id="sig-dir-filter" class="hv-select" style="width:130px;"><option value="ALL">All Sides</option><option value="BUY">BUY</option><option value="SELL">SELL</option></select>
+            <select id="sig-st-filter" class="hv-select" style="width:140px;"><option value="ALL">All Status</option><option value="active">Active</option><option value="target_hit">Target Hit</option><option value="stopped_out">Stopped Out</option><option value="closed">Closed</option></select>
+          </div>
+        </div>
+        ${this.renderEntitlementBanner('trading_signals')}
+        <div id="sig-cards-grid" class="hv-grid-2" style="gap:16px;"></div>
+      `;
+
+      const drawSignals = () => {
+        const mkt = document.getElementById('sig-mkt-filter').value;
+        const dir = document.getElementById('sig-dir-filter').value;
+        const st = document.getElementById('sig-st-filter').value;
+        const list = signals.filter(s => {
+          if (mkt !== 'ALL' && s.market_code !== mkt) return false;
+          if (dir !== 'ALL' && String(s.direction).toUpperCase() !== dir) return false;
+          if (st !== 'ALL' && s.trade_status !== st) return false;
+          return true;
+        });
+        document.getElementById('sig-cards-grid').innerHTML = list.map(s => `
+          <div class="hv-card">
+            <div class="hv-flex-between" style="margin-bottom:10px;">
+              <div>
+                <strong style="font-size:17px;">${HVApi.escapeHtml(s.instrument)}</strong>
+                <span class="hv-badge" style="margin-left:6px;">${HVApi.escapeHtml(s.timeframe)}</span>
+                <span style="font-size:12px; color:var(--text-muted); margin-left:6px;">${HVApi.escapeHtml(s.market_code)}</span>
+              </div>
+              <div style="display:flex; gap:6px;">
+                <span class="hv-badge ${s.direction === 'BUY' || s.direction === 'LONG' ? 'hv-badge-bullish' : 'hv-badge-bearish'}">${HVApi.escapeHtml(s.direction)}</span>
+                <span class="hv-badge">${HVApi.escapeHtml(s.trade_status || 'active')}</span>
+              </div>
+            </div>
+            <div class="hv-grid-3" style="gap:8px; padding:10px; background:var(--bg-canvas); border:1px solid var(--border-subtle); border-radius:6px; margin-bottom:10px;">
+              <div><div class="hv-micro-label">Entry</div><div class="tabular-nums" style="font-weight:600;">${HVApi.escapeHtml(s.entry_price || '—')}</div></div>
+              <div><div class="hv-micro-label">Stop Loss</div><div class="tabular-nums" style="font-weight:600; color:var(--bearish);">${HVApi.escapeHtml(s.stop_loss || '—')}</div></div>
+              <div><div class="hv-micro-label">Take Profit</div><div class="tabular-nums" style="font-weight:600; color:var(--bullish);">${HVApi.escapeHtml([s.take_profit_1, s.take_profit_2, s.take_profit_3].filter(Boolean).join(' / ') || '—')}</div></div>
+            </div>
+            ${s.formatted_message ? `<p style="font-size:12.5px; color:var(--text-secondary); margin:0 0 8px; white-space:pre-wrap;">${HVApi.escapeHtml(s.formatted_message)}</p>` : ''}
+            ${s.risk_note ? `<div style="font-size:11.5px; color:var(--text-muted); margin-bottom:8px;">Risk Note: ${HVApi.escapeHtml(s.risk_note)}</div>` : ''}
+            <div class="hv-flex-between" style="font-size:11.5px; color:var(--text-muted); padding-top:8px; border-top:1px solid var(--border-subtle);">
+              <span>${HVApi.escapeHtml(s.published_at || s.created_at)}</span>
+              <button type="button" class="btn btn-secondary btn-sm" onclick="HVDash.go('tools')">Position Calculator</button>
+            </div>
+          </div>
+        `).join('') || '<div class="hv-card" style="grid-column:1/-1; color:var(--text-muted);">No approved trading signals published for the selected filters yet.</div>';
+      };
+
+      ['sig-mkt-filter', 'sig-dir-filter', 'sig-st-filter'].forEach(id => {
+        document.getElementById(id).addEventListener('change', drawSignals);
+      });
+      drawSignals();
+    } catch (err) {
+      main.innerHTML = `<div class="hv-card hv-banner-error">${HVApi.escapeHtml(err.message)}</div>`;
+    }
   },
 
   renderPortfolio() {

@@ -147,6 +147,7 @@ function handle_trading_routes(string $method, string $route): bool
     // --- Trading Journal ---
     if ($route === 'journal' && $method === 'GET') {
         $user = Auth::requireUser();
+        SchemaHelper::ensureJournalCols();
         $uid = (int)$user['id'];
         $entries = Database::fetchAll(
             'SELECT * FROM trading_journals WHERE user_id = ? ORDER BY traded_at DESC, id DESC LIMIT 200',
@@ -162,6 +163,7 @@ function handle_trading_routes(string $method, string $route): bool
     if ($route === 'journal' && $method === 'POST') {
         $user = Auth::requireUser();
         Auth::verifyCsrf($user);
+        SchemaHelper::ensureJournalCols();
         $uid = (int)$user['id'];
 
         $entitlement = AccessControlService::enforce($user, 'trading_journal');
@@ -174,6 +176,9 @@ function handle_trading_routes(string $method, string $route): bool
         $tp = isset($b['take_profit']) && $b['take_profit'] !== '' ? (float)$b['take_profit'] : null;
         $exit = isset($b['exit_price']) && $b['exit_price'] !== '' ? (float)$b['exit_price'] : null;
         $result = in_array($b['result'] ?? 'OPEN', ['OPEN', 'WIN', 'LOSS', 'BREAKEVEN'], true) ? $b['result'] : 'OPEN';
+        $lotSize = isset($b['lot_size']) && $b['lot_size'] !== '' ? (float)$b['lot_size'] : null;
+        $setupType = Security::sanitizeText($b['setup_type'] ?? '', 80) ?: null;
+        $emotionalState = Security::sanitizeText($b['emotional_state'] ?? '', 64) ?: null;
 
         if ($instrument === '' || $entry <= 0 || $sl <= 0) {
             Response::error('Instrument, Entry Price, and Stop Loss are required.', 422);
@@ -189,8 +194,8 @@ function handle_trading_routes(string $method, string $route): bool
         }
 
         $id = Database::insert(
-            'INSERT INTO trading_journals (user_id, market_code, instrument, direction, timeframe, entry_price, stop_loss, take_profit, exit_price, risk_percent, rr_achieved, pnl_amount, pnl_percent, result, strategy, notes, traded_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+            'INSERT INTO trading_journals (user_id, market_code, instrument, direction, timeframe, entry_price, stop_loss, take_profit, exit_price, risk_percent, lot_size, rr_achieved, pnl_amount, pnl_percent, result, strategy, setup_type, emotional_state, notes, traded_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
             [
                 $uid,
                 Security::sanitizeText($b['market_code'] ?? 'FOREX', 32),
@@ -202,11 +207,14 @@ function handle_trading_routes(string $method, string $route): bool
                 $tp,
                 $exit,
                 (float)($b['risk_percent'] ?? 1.0),
+                $lotSize,
                 $rr,
                 isset($b['pnl_amount']) && $b['pnl_amount'] !== '' ? (float)$b['pnl_amount'] : null,
                 isset($b['pnl_percent']) && $b['pnl_percent'] !== '' ? (float)$b['pnl_percent'] : null,
                 $result,
                 Security::sanitizeText($b['strategy'] ?? 'SMC Order Block', 80),
+                $setupType,
+                $emotionalState,
                 Security::sanitizeText($b['notes'] ?? '', 2000),
                 !empty($b['traded_at']) ? date('Y-m-d H:i:s', strtotime((string)$b['traded_at'])) : date('Y-m-d H:i:s'),
             ]
@@ -214,6 +222,61 @@ function handle_trading_routes(string $method, string $route): bool
 
         EntitlementService::consumeAfterSuccess($user, $entitlement, 'trading_journal', $id);
         Response::success(['id' => $id], 'Trade recorded in journal.', 201);
+    }
+
+    if (preg_match('#^journal/(\d+)$#', $route, $m) && ($method === 'PATCH' || $method === 'PUT')) {
+        $user = Auth::requireUser();
+        Auth::verifyCsrf($user);
+        SchemaHelper::ensureJournalCols();
+        $uid = (int)$user['id'];
+        $jid = (int)$m[1];
+        $existing = Database::fetchOne('SELECT * FROM trading_journals WHERE id = ? AND user_id = ? LIMIT 1', [$jid, $uid]);
+        if ($existing === null) {
+            Response::error('Journal entry not found.', 404);
+        }
+        $b = Security::readJsonBody();
+        $entry = isset($b['entry_price']) && $b['entry_price'] !== '' ? (float)$b['entry_price'] : (float)$existing['entry_price'];
+        $sl = isset($b['stop_loss']) && $b['stop_loss'] !== '' ? (float)$b['stop_loss'] : (float)$existing['stop_loss'];
+        $tp = array_key_exists('take_profit', $b) ? ($b['take_profit'] !== '' && $b['take_profit'] !== null ? (float)$b['take_profit'] : null) : ($existing['take_profit'] !== null ? (float)$existing['take_profit'] : null);
+        $exit = array_key_exists('exit_price', $b) ? ($b['exit_price'] !== '' && $b['exit_price'] !== null ? (float)$b['exit_price'] : null) : ($existing['exit_price'] !== null ? (float)$existing['exit_price'] : null);
+        $direction = in_array($b['direction'] ?? $existing['direction'], ['LONG', 'SHORT'], true) ? ($b['direction'] ?? $existing['direction']) : $existing['direction'];
+        $result = in_array($b['result'] ?? $existing['result'], ['OPEN', 'WIN', 'LOSS', 'BREAKEVEN'], true) ? ($b['result'] ?? $existing['result']) : $existing['result'];
+
+        $rr = $existing['rr_achieved'];
+        $riskDist = abs($entry - $sl);
+        if ($riskDist > 0 && $exit !== null) {
+            $rewardDist = $direction === 'LONG' ? ($exit - $entry) : ($entry - $exit);
+            $rr = round($rewardDist / $riskDist, 2);
+        } elseif ($riskDist > 0 && $tp !== null) {
+            $rr = round(abs($tp - $entry) / $riskDist, 2);
+        }
+
+        Database::execute(
+            'UPDATE trading_journals
+             SET instrument = ?, direction = ?, timeframe = ?, entry_price = ?, stop_loss = ?, take_profit = ?, exit_price = ?,
+                 lot_size = ?, rr_achieved = ?, pnl_amount = ?, result = ?, strategy = ?, setup_type = ?, emotional_state = ?, notes = ?
+             WHERE id = ? AND user_id = ?',
+            [
+                Security::sanitizeText($b['instrument'] ?? $existing['instrument'], 64),
+                $direction,
+                Security::sanitizeText($b['timeframe'] ?? $existing['timeframe'], 16),
+                $entry,
+                $sl,
+                $tp,
+                $exit,
+                array_key_exists('lot_size', $b) ? ($b['lot_size'] !== '' && $b['lot_size'] !== null ? (float)$b['lot_size'] : null) : $existing['lot_size'],
+                $rr,
+                array_key_exists('pnl_amount', $b) ? ($b['pnl_amount'] !== '' && $b['pnl_amount'] !== null ? (float)$b['pnl_amount'] : null) : $existing['pnl_amount'],
+                $result,
+                Security::sanitizeText($b['strategy'] ?? $existing['strategy'], 80),
+                Security::sanitizeText($b['setup_type'] ?? ($existing['setup_type'] ?? ''), 80) ?: null,
+                Security::sanitizeText($b['emotional_state'] ?? ($existing['emotional_state'] ?? ''), 64) ?: null,
+                Security::sanitizeText($b['notes'] ?? ($existing['notes'] ?? ''), 2000),
+                $jid,
+                $uid,
+            ]
+        );
+        Response::success(null, 'Journal entry updated.');
     }
 
     if (preg_match('#^journal/(\d+)$#', $route, $m) && $method === 'DELETE') {
@@ -316,6 +379,51 @@ function handle_trading_routes(string $method, string $route): bool
         Response::success(MarketDataService::getEconomicCalendar());
     }
 
+    // --- Public & Authenticated Trading Signals ---
+    if ($route === 'public/signals' && $method === 'GET') {
+        SchemaHelper::ensureSignalsSchema();
+        $limit = max(1, min(30, (int)($_GET['limit'] ?? 12)));
+        $rows = Database::fetchAll(
+            "SELECT uuid, market_code, instrument, timeframe, direction, entry_price, stop_loss, take_profit_1, take_profit_2, take_profit_3, risk_note, formatted_message, trade_status, published_at, created_at
+             FROM trading_signals
+             WHERE status = 'approved'
+             ORDER BY COALESCE(published_at, created_at) DESC, id DESC LIMIT {$limit}"
+        );
+        Response::success($rows);
+    }
+
+    if ($route === 'signals' && $method === 'GET') {
+        $user = Auth::requireUser();
+        AccessControlService::enforce($user, 'trading_signals');
+        SchemaHelper::ensureSignalsSchema();
+        $where = ["status = 'approved'"];
+        $params = [];
+        $mkt = trim((string)($_GET['market'] ?? ''));
+        if ($mkt !== '' && strtoupper($mkt) !== 'ALL') {
+            $where[] = 'market_code = ?';
+            $params[] = $mkt;
+        }
+        $dir = trim((string)($_GET['direction'] ?? ''));
+        if ($dir !== '' && strtoupper($dir) !== 'ALL') {
+            $where[] = 'direction = ?';
+            $params[] = strtoupper($dir);
+        }
+        $st = trim((string)($_GET['trade_status'] ?? ''));
+        if ($st !== '' && strtoupper($st) !== 'ALL') {
+            $where[] = 'trade_status = ?';
+            $params[] = strtolower($st);
+        }
+        $sqlWhere = implode(' AND ', $where);
+        $rows = Database::fetchAll(
+            "SELECT uuid, source, source_channel, market_code, instrument, timeframe, direction, entry_price, stop_loss, take_profit_1, take_profit_2, take_profit_3, risk_note, raw_message, formatted_message, trade_status, published_at, created_at
+             FROM trading_signals
+             WHERE {$sqlWhere}
+             ORDER BY COALESCE(published_at, created_at) DESC, id DESC LIMIT 100",
+            $params
+        );
+        Response::success($rows);
+    }
+
     // --- Calculator Usage Entitlement Check ---
     if ($route === 'tools/calculator-access' && $method === 'POST') {
         $user = Auth::requireUser();
@@ -410,14 +518,40 @@ function compute_journal_stats(int $userId): array
     }
 
     $closed = $wins + $losses + $breakeven;
+    $grossProfit = 0.0;
+    $grossLoss = 0.0;
+    $byMonth = [];
+    foreach ($rows as $r) {
+        $pnl = (float)($r['pnl_amount'] ?? 0);
+        if ($pnl > 0) {
+            $grossProfit += $pnl;
+        } elseif ($pnl < 0) {
+            $grossLoss += abs($pnl);
+        }
+        $mo = substr((string)($r['traded_at'] ?? ''), 0, 7) ?: 'Unknown';
+        if (!isset($byMonth[$mo])) {
+            $byMonth[$mo] = ['trades' => 0, 'wins' => 0, 'net_pnl' => 0.0];
+        }
+        $byMonth[$mo]['trades']++;
+        if ($r['result'] === 'WIN') {
+            $byMonth[$mo]['wins']++;
+        }
+        $byMonth[$mo]['net_pnl'] += $pnl;
+    }
+    $profitFactor = $grossLoss > 0 ? round($grossProfit / $grossLoss, 2) : ($grossProfit > 0 ? 99.0 : 0.0);
+
     return [
         'total_trades' => $total,
         'winning_trades' => $wins,
         'losing_trades' => $losses,
         'win_rate' => $closed > 0 ? round(($wins / $closed) * 100, 2) : 0.0,
         'avg_rr' => $rrCount > 0 ? round($sumRr / $rrCount, 2) : 0.0,
+        'gross_profit' => round($grossProfit, 2),
+        'gross_loss' => round($grossLoss, 2),
+        'profit_factor' => $profitFactor,
         'net_pnl' => round($netPnl, 2),
         'max_drawdown' => round($maxDd, 2),
         'strategy_breakdown' => $byStrategy,
+        'monthly_breakdown' => $byMonth,
     ];
 }

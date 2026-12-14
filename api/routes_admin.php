@@ -678,5 +678,161 @@ function handle_admin_routes(string $method, string $route): bool
         }
     }
 
+    // --- Admin Signal Management (Manual Creation, AI Formatting, Duplicate Detection, Approval & Telegram Prep) ---
+    if ($route === 'admin/signals' && $method === 'GET') {
+        SchemaHelper::ensureSignalsSchema();
+        $signals = Database::fetchAll('SELECT * FROM trading_signals ORDER BY id DESC LIMIT 150');
+        $tgSettings = Database::fetchAll("SELECT setting_key, setting_value FROM website_settings WHERE setting_key IN ('telegram_channel_id', 'telegram_auto_publish', 'telegram_integration_status')");
+        $tgMap = [];
+        foreach ($tgSettings as $s) {
+            $tgMap[$s['setting_key']] = $s['setting_value'];
+        }
+        Response::success([
+            'signals' => $signals,
+            'telegram_config' => [
+                'channel_id' => $tgMap['telegram_channel_id'] ?? '',
+                'auto_publish' => ($tgMap['telegram_auto_publish'] ?? '0') === '1',
+                'bot_configured' => trim((string)hv_env('TELEGRAM_BOT_TOKEN', '')) !== '',
+            ],
+        ]);
+    }
+
+    if ($route === 'admin/signals' && $method === 'POST') {
+        SchemaHelper::ensureSignalsSchema();
+        $b = Security::readJsonBody();
+        $rawMsg = trim((string)($b['raw_message'] ?? ''));
+        $useAiFormat = !empty($b['format_with_ai']) && $rawMsg !== '';
+
+        $parsed = [
+            'market_code' => Security::sanitizeText($b['market_code'] ?? 'FOREX', 32) ?: 'FOREX',
+            'instrument' => Security::sanitizeText($b['instrument'] ?? '', 64),
+            'timeframe' => Security::sanitizeText($b['timeframe'] ?? '1H', 16) ?: '1H',
+            'direction' => strtoupper(Security::sanitizeText($b['direction'] ?? 'BUY', 16)) ?: 'BUY',
+            'entry_price' => Security::sanitizeText($b['entry_price'] ?? '', 64),
+            'stop_loss' => Security::sanitizeText($b['stop_loss'] ?? '', 64),
+            'take_profit_1' => Security::sanitizeText($b['take_profit_1'] ?? '', 64),
+            'take_profit_2' => Security::sanitizeText($b['take_profit_2'] ?? '', 64),
+            'take_profit_3' => Security::sanitizeText($b['take_profit_3'] ?? '', 64),
+            'risk_note' => Security::sanitizeText($b['risk_note'] ?? '', 400),
+            'formatted_message' => Security::sanitizeText($b['formatted_message'] ?? $rawMsg, 2000),
+        ];
+
+        if ($useAiFormat) {
+            $aiFormatted = GeminiService::formatTradingSignal($rawMsg, (int)$admin['id']);
+            foreach ($aiFormatted as $k => $v) {
+                if (($parsed[$k] ?? '') === '' && $v !== '') {
+                    $parsed[$k] = $v;
+                }
+            }
+            if ($aiFormatted['formatted_message'] !== '') {
+                $parsed['formatted_message'] = $aiFormatted['formatted_message'];
+            }
+        }
+
+        if ($parsed['instrument'] === '') {
+            Response::error('Instrument is required to publish or queue a signal.', 422);
+        }
+
+        $hashSeed = strtoupper($parsed['market_code'] . '|' . $parsed['instrument'] . '|' . $parsed['direction'] . '|' . $parsed['entry_price'] . '|' . $parsed['stop_loss'] . '|' . $parsed['take_profit_1'] . '|' . substr($rawMsg, 0, 120));
+        $contentHash = hash('sha256', $hashSeed);
+        $dup = Database::fetchOne('SELECT id, uuid FROM trading_signals WHERE content_hash = ? LIMIT 1', [$contentHash]);
+        if ($dup !== null && empty($b['allow_duplicate'])) {
+            Response::error('Duplicate signal detected (identical setup parameters already exist).', 409, 'DUPLICATE_SIGNAL');
+        }
+
+        $status = in_array($b['status'] ?? 'approved', ['pending', 'approved', 'rejected'], true) ? $b['status'] : 'approved';
+        $tradeStatus = in_array($b['trade_status'] ?? 'active', ['active', 'target_hit', 'stopped_out', 'closed', 'cancelled'], true) ? $b['trade_status'] : 'active';
+        $uuid = Security::uuidv4();
+        $id = Database::insert(
+            'INSERT INTO trading_signals (uuid, source, source_channel, content_hash, market_code, instrument, timeframe, direction, entry_price, stop_loss, take_profit_1, take_profit_2, take_profit_3, risk_note, raw_message, formatted_message, status, trade_status, created_by, published_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+            [
+                $uuid,
+                ($b['source'] ?? 'manual') === 'telegram' ? 'telegram' : 'manual',
+                Security::sanitizeText($b['source_channel'] ?? 'Admin Desk', 120),
+                $contentHash,
+                $parsed['market_code'],
+                $parsed['instrument'],
+                $parsed['timeframe'],
+                $parsed['direction'],
+                $parsed['entry_price'] ?: null,
+                $parsed['stop_loss'] ?: null,
+                $parsed['take_profit_1'] ?: null,
+                $parsed['take_profit_2'] ?: null,
+                $parsed['take_profit_3'] ?: null,
+                $parsed['risk_note'] ?: null,
+                $rawMsg !== '' ? $rawMsg : null,
+                $parsed['formatted_message'] ?: null,
+                $status,
+                $tradeStatus,
+                (int)$admin['id'],
+                $status === 'approved' ? date('Y-m-d H:i:s') : null,
+            ]
+        );
+        AuditLogger::log((int)$admin['id'], $admin['role_slug'], 'admin_signal_created', 'signal', $uuid, ['instrument' => $parsed['instrument'], 'status' => $status]);
+        Response::success(['id' => $id, 'uuid' => $uuid], 'Trading signal saved.', 201);
+    }
+
+    if (preg_match('#^admin/signals/([a-f0-9\-]{36})$#i', $route, $m) && ($method === 'PATCH' || $method === 'PUT')) {
+        SchemaHelper::ensureSignalsSchema();
+        $sig = Database::fetchOne('SELECT * FROM trading_signals WHERE uuid = ? LIMIT 1', [$m[1]]);
+        if ($sig === null) {
+            Response::error('Signal not found.', 404);
+        }
+        $b = Security::readJsonBody();
+        $status = in_array($b['status'] ?? $sig['status'], ['pending', 'approved', 'rejected'], true) ? ($b['status'] ?? $sig['status']) : $sig['status'];
+        $tradeStatus = in_array($b['trade_status'] ?? $sig['trade_status'], ['active', 'target_hit', 'stopped_out', 'closed', 'cancelled'], true) ? ($b['trade_status'] ?? $sig['trade_status']) : $sig['trade_status'];
+        $publishedAt = ($status === 'approved' && empty($sig['published_at'])) ? date('Y-m-d H:i:s') : $sig['published_at'];
+
+        Database::execute(
+            'UPDATE trading_signals
+             SET market_code = ?, instrument = ?, timeframe = ?, direction = ?, entry_price = ?, stop_loss = ?, take_profit_1 = ?, take_profit_2 = ?, take_profit_3 = ?, risk_note = ?, formatted_message = ?, status = ?, trade_status = ?, published_at = ?
+             WHERE uuid = ?',
+            [
+                Security::sanitizeText($b['market_code'] ?? $sig['market_code'], 32),
+                Security::sanitizeText($b['instrument'] ?? $sig['instrument'], 64),
+                Security::sanitizeText($b['timeframe'] ?? $sig['timeframe'], 16),
+                strtoupper(Security::sanitizeText($b['direction'] ?? $sig['direction'], 16)),
+                Security::sanitizeText($b['entry_price'] ?? ($sig['entry_price'] ?? ''), 64) ?: null,
+                Security::sanitizeText($b['stop_loss'] ?? ($sig['stop_loss'] ?? ''), 64) ?: null,
+                Security::sanitizeText($b['take_profit_1'] ?? ($sig['take_profit_1'] ?? ''), 64) ?: null,
+                Security::sanitizeText($b['take_profit_2'] ?? ($sig['take_profit_2'] ?? ''), 64) ?: null,
+                Security::sanitizeText($b['take_profit_3'] ?? ($sig['take_profit_3'] ?? ''), 64) ?: null,
+                Security::sanitizeText($b['risk_note'] ?? ($sig['risk_note'] ?? ''), 400) ?: null,
+                Security::sanitizeText($b['formatted_message'] ?? ($sig['formatted_message'] ?? ''), 2000) ?: null,
+                $status,
+                $tradeStatus,
+                $publishedAt,
+                $m[1],
+            ]
+        );
+        AuditLogger::log((int)$admin['id'], $admin['role_slug'], 'admin_signal_updated', 'signal', $m[1], ['status' => $status, 'trade_status' => $tradeStatus]);
+        Response::success(null, 'Signal updated.');
+    }
+
+    if (preg_match('#^admin/signals/([a-f0-9\-]{36})$#i', $route, $m) && $method === 'DELETE') {
+        SchemaHelper::ensureSignalsSchema();
+        Database::execute('DELETE FROM trading_signals WHERE uuid = ?', [$m[1]]);
+        AuditLogger::log((int)$admin['id'], $admin['role_slug'], 'admin_signal_deleted', 'signal', $m[1]);
+        Response::success(null, 'Signal deleted.');
+    }
+
+    if ($route === 'admin/signals/telegram-settings' && $method === 'POST') {
+        $b = Security::readJsonBody();
+        $pairs = [
+            'telegram_channel_id' => Security::sanitizeText($b['channel_id'] ?? '', 120),
+            'telegram_auto_publish' => !empty($b['auto_publish']) ? '1' : '0',
+        ];
+        foreach ($pairs as $k => $v) {
+            Database::execute(
+                'INSERT INTO website_settings (setting_key, setting_value, setting_group) VALUES (?, ?, "signals")
+                 ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)',
+                [$k, $v]
+            );
+        }
+        AuditLogger::log((int)$admin['id'], $admin['role_slug'], 'admin_telegram_settings_updated', 'settings', 'signals');
+        Response::success(null, 'Telegram channel settings saved.');
+    }
+
     return false;
 }
