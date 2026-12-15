@@ -795,6 +795,43 @@ body.hv-dash-body .btn-secondary:hover:not(:disabled) {
   background: var(--bg-hover);
 }
 
+/* --- TradingView Live Chart Container (Chart Intelligence) --- */
+.fv-tv-wrap {
+  width: 100%;
+  height: 520px;
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-canvas);
+  position: relative;
+}
+
+.fv-tv-wrap:fullscreen {
+  height: 100vh;
+  border-radius: 0;
+  border: none;
+}
+
+.fv-tv-chip {
+  padding: 4px 10px;
+  border-radius: 5px;
+  font-size: 11.5px;
+  font-weight: 600;
+  font-family: var(--font-mono);
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition: border-color 0.14s, color 0.14s, background 0.14s;
+}
+
+.fv-tv-chip:hover,
+.fv-tv-chip.active {
+  border-color: var(--accent-border);
+  background: var(--accent-dim);
+  color: var(--accent);
+}
+
 /* --- Responsive FinTech Breakpoints --- */
 @media (max-width: 1260px) {
   .fv-kpi-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
@@ -833,6 +870,7 @@ body.hv-dash-body .btn-secondary:hover:not(:disabled) {
   .hv-main {
     padding: 18px 16px 56px;
   }
+  .fv-tv-wrap { height: 430px; }
   .fv-kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .fv-quick-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
@@ -844,5 +882,6 @@ body.hv-dash-body .btn-secondary:hover:not(:disabled) {
   .fv-quick-grid { grid-template-columns: 1fr; }
   .fv-step-loader { grid-template-columns: 1fr; }
   .fv-section-card { padding: 14px 15px; }
+  .fv-tv-wrap { height: 370px; }
   form.hv-grid-2 > *, form.hv-grid-3 > *, form.hv-grid-4 > * { grid-column: auto !important; }
 }

@@ -89,6 +89,11 @@ const HVDash = {
   toggleTheme() {
     const isLight = document.body.classList.toggle('hv-dash-light');
     localStorage.setItem('hv_dash_theme', isLight ? 'light' : 'dark');
+    if (this.state.currentView === 'analyzer' && document.getElementById('tv-chart-mount')) {
+      const inst = document.getElementById('an-instrument')?.value || this.state.tvSymbol || 'BTCUSD';
+      const tf = document.getElementById('an-tf')?.value || this.state.tvTf || '1H';
+      this.mountTradingViewChart(inst, tf);
+    }
   },
 
   initGlobalSearch() {
@@ -808,6 +813,30 @@ const HVDash = {
       </div>
       ${this.renderEntitlementBanner('ai_chart_analysis')}
 
+      <!-- Dedicated Live Market Chart Section (Official Free TradingView Advanced Chart Widget) -->
+      <section class="fv-section-card" id="tv-section-card" style="margin-bottom:20px;">
+        <div class="fv-card-header" style="margin-bottom:12px;">
+          <div>
+            <h2 class="fv-card-title">Live Market Chart</h2>
+            <div style="font-size:12px; color:var(--text-muted); margin-top:2px;">Search any symbol, adjust timeframes, apply indicators, use drawing tools, or open fullscreen directly below.</div>
+          </div>
+          <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
+            ${['BTCUSD', 'ETHUSD', 'XAUUSD', 'EURUSD', 'NIFTY 50'].map(sym => `
+              <button type="button" class="fv-tv-chip ${sym === 'BTCUSD' ? 'active' : ''}" data-tv-sym="${sym}">${sym}</button>
+            `).join('')}
+            <button type="button" id="tv-fullscreen-btn" class="btn btn-secondary btn-sm" title="Fullscreen Live Chart">Fullscreen</button>
+            <button type="button" id="tv-toggle-btn" class="btn btn-ghost btn-sm">Hide Chart</button>
+          </div>
+        </div>
+        <div id="tv-chart-body">
+          <div id="tv-chart-mount" class="fv-tv-wrap"></div>
+          <div style="display:flex; justify-content:space-between; flex-wrap:wrap; gap:8px; margin-top:8px; font-size:11px; color:var(--text-muted);">
+            <span>Interactive chart powered by official free TradingView widget &bull; Syncs with your selected instrument &amp; timeframe below.</span>
+            <a id="tv-ext-link" href="https://www.tradingview.com/chart/" target="_blank" rel="noopener nofollow" style="color:var(--accent);">Open on TradingView &rarr;</a>
+          </div>
+        </div>
+      </section>
+
       <div class="hv-card" style="margin-bottom:20px;">
         <div class="hv-micro-label" style="margin-bottom:14px;">Chart Input &amp; Analysis Parameters</div>
         <form id="chart-analyze-form" style="display:flex; flex-direction:column; gap:14px;">
@@ -878,6 +907,7 @@ const HVDash = {
 
     const mSel = document.getElementById('an-market');
     const iInput = document.getElementById('an-instrument');
+    const tfSel = document.getElementById('an-tf');
     const iList = document.getElementById('an-instrument-list');
     const syncInstruments = () => {
       const m = markets.find(x => x.market_code === mSel.value);
@@ -885,8 +915,50 @@ const HVDash = {
       iList.innerHTML = list.map(inst => `<option value="${HVApi.escapeHtml(inst)}"></option>`).join('');
       iInput.value = list[0];
     };
-    mSel.addEventListener('change', syncInstruments);
+    mSel.addEventListener('change', () => {
+      syncInstruments();
+      this.mountTradingViewChart(iInput.value, tfSel.value);
+    });
     syncInstruments();
+
+    document.querySelectorAll('.fv-tv-chip').forEach(chip => {
+      chip.addEventListener('click', () => {
+        const sym = chip.dataset.tvSym || 'BTCUSD';
+        document.querySelectorAll('.fv-tv-chip').forEach(c => c.classList.toggle('active', c === chip));
+        iInput.value = sym;
+        this.mountTradingViewChart(sym, tfSel.value);
+      });
+    });
+
+    iInput.addEventListener('change', () => {
+      if (iInput.value.trim()) {
+        document.querySelectorAll('.fv-tv-chip').forEach(c => c.classList.toggle('active', c.dataset.tvSym === iInput.value.trim().toUpperCase()));
+        this.mountTradingViewChart(iInput.value.trim(), tfSel.value);
+      }
+    });
+    tfSel.addEventListener('change', () => {
+      this.mountTradingViewChart(iInput.value.trim() || 'BTCUSD', tfSel.value);
+    });
+
+    document.getElementById('tv-toggle-btn').addEventListener('click', () => {
+      const body = document.getElementById('tv-chart-body');
+      const btn = document.getElementById('tv-toggle-btn');
+      const hidden = body.style.display === 'none';
+      body.style.display = hidden ? 'block' : 'none';
+      btn.textContent = hidden ? 'Hide Chart' : 'Show Live Chart';
+    });
+
+    document.getElementById('tv-fullscreen-btn').addEventListener('click', () => {
+      const wrap = document.getElementById('tv-chart-mount');
+      if (!wrap) return;
+      if (document.fullscreenElement) {
+        document.exitFullscreen?.();
+      } else if (wrap.requestFullscreen) {
+        wrap.requestFullscreen().catch(() => HVApi.toast('Use the fullscreen icon inside the chart toolbar.', 'info'));
+      }
+    });
+
+    this.mountTradingViewChart('BTCUSD', tfSel.value || '1H');
 
     const fileInput = document.getElementById('an-file');
     const previewWrap = document.getElementById('an-preview-wrap');
@@ -1010,6 +1082,110 @@ const HVDash = {
         btn.textContent = 'Analyze Chart';
       }
     });
+  },
+
+  resolveTradingViewSymbol(rawSymbol) {
+    const clean = String(rawSymbol || 'BTCUSD').trim().toUpperCase();
+    if (clean.includes(':')) return clean;
+    const map = {
+      BTCUSD: 'BITSTAMP:BTCUSD',
+      BTCUSDT: 'BINANCE:BTCUSDT',
+      ETHUSD: 'BITSTAMP:ETHUSD',
+      ETHUSDT: 'BINANCE:ETHUSDT',
+      SOLUSDT: 'BINANCE:SOLUSDT',
+      XAUUSD: 'OANDA:XAUUSD',
+      GOLD: 'OANDA:XAUUSD',
+      XAGUSD: 'OANDA:XAGUSD',
+      EURUSD: 'FX:EURUSD',
+      GBPUSD: 'FX:GBPUSD',
+      USDJPY: 'FX:USDJPY',
+      GBPJPY: 'FX:GBPJPY',
+      AUDUSD: 'FX:AUDUSD',
+      USDCAD: 'FX:USDCAD',
+      USDCHF: 'FX:USDCHF',
+      NIFTY: 'NSE:NIFTY',
+      'NIFTY 50': 'NSE:NIFTY',
+      BANKNIFTY: 'NSE:BANKNIFTY',
+      'BANK NIFTY': 'NSE:BANKNIFTY',
+      SENSEX: 'BSE:SENSEX',
+      US30: 'TVC:DJI',
+      NAS100: 'NASDAQ:NDX',
+      SPX500: 'SP:SPX',
+    };
+    return map[clean] || clean.replace(/\s+/g, '');
+  },
+
+  resolveTradingViewInterval(tfCode) {
+    const map = {
+      '1M': '1',
+      '5M': '5',
+      '15M': '15',
+      '30M': '30',
+      '1H': '60',
+      '4H': '240',
+      D1: 'D',
+      W1: 'W',
+      MN: 'M',
+    };
+    return map[String(tfCode || '1H').toUpperCase()] || '60';
+  },
+
+  mountTradingViewChart(symbolRaw = 'BTCUSD', timeframeCode = '1H') {
+    const mount = document.getElementById('tv-chart-mount');
+    if (!mount) return;
+    const tvSymbol = this.resolveTradingViewSymbol(symbolRaw);
+    const tvInterval = this.resolveTradingViewInterval(timeframeCode);
+    const isLight = document.body.classList.contains('hv-dash-light');
+    this.state.tvSymbol = symbolRaw;
+    this.state.tvTf = timeframeCode;
+
+    const extLink = document.getElementById('tv-ext-link');
+    if (extLink) {
+      extLink.href = `https://www.tradingview.com/chart/?symbol=${encodeURIComponent(tvSymbol)}`;
+    }
+
+    mount.innerHTML = '';
+    const wrapper = document.createElement('div');
+    wrapper.className = 'tradingview-widget-container';
+    wrapper.style.width = '100%';
+    wrapper.style.height = '100%';
+
+    const widgetDiv = document.createElement('div');
+    widgetDiv.className = 'tradingview-widget-container__widget';
+    widgetDiv.style.width = '100%';
+    widgetDiv.style.height = '100%';
+    wrapper.appendChild(widgetDiv);
+
+    const script = document.createElement('script');
+    script.type = 'text/javascript';
+    script.src = 'https://s3.tradingview.com/external-embedding/embed-widget-advanced-chart.js';
+    script.async = true;
+    script.text = JSON.stringify({
+      autosize: true,
+      symbol: tvSymbol,
+      interval: tvInterval,
+      timezone: 'Etc/UTC',
+      theme: isLight ? 'light' : 'dark',
+      style: '1',
+      locale: 'en',
+      backgroundColor: isLight ? '#ffffff' : '#0b0f18',
+      gridColor: isLight ? 'rgba(15, 23, 42, 0.06)' : 'rgba(148, 163, 184, 0.08)',
+      withdateranges: true,
+      hide_top_toolbar: false,
+      hide_side_toolbar: false,
+      allow_symbol_change: true,
+      save_image: true,
+      details: false,
+      hotlist: false,
+      calendar: false,
+      support_host: 'https://www.tradingview.com',
+    });
+    script.addEventListener('error', () => {
+      mount.innerHTML = '<div class="fv-empty-state" style="height:100%; display:flex; align-items:center; justify-content:center;">Unable to load TradingView widget (network or content blocker may have blocked s3.tradingview.com). You can still upload and analyze chart screenshots below.</div>';
+    });
+
+    wrapper.appendChild(script);
+    mount.appendChild(wrapper);
   },
 
   async reanalyzeSavedReport(uuid, container, opts = {}) {

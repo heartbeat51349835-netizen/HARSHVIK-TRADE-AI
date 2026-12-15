@@ -511,5 +511,15 @@ check('Overview renders 4 real DB-backed SVG charts & Chart Intelligence support
   assert.ok(dashJs.includes('Equity Curve') && dashJs.includes('Win / Loss Distribution') && dashJs.includes('Monthly Performance') && dashJs.includes('Trading Activity (7 Days)'));
   assert.ok(dashJs.includes('an-step-loader') && dashJs.includes('copy-report-btn') && dashJs.includes('9. Entry, Stop Loss and Targets'));
 });
+check('TradingView Advanced Chart widget is integrated inside Chart Intelligence with no extra sidebar tab', () => {
+  const dashHtml = fs.readFileSync(path.join(root, 'dashboard/index.html'), 'utf8');
+  const dashJs = fs.readFileSync(path.join(root, 'assets/js/dashboard.js'), 'utf8');
+  const dashCss = fs.readFileSync(path.join(root, 'assets/css/dashboard.css'), 'utf8');
+  assert.ok(!dashHtml.includes('data-view="tradingview"'), 'Must not create separate TradingView sidebar tab');
+  assert.ok(dashJs.includes('embed-widget-advanced-chart.js') && dashJs.includes('mountTradingViewChart'));
+  assert.ok(dashJs.includes('BITSTAMP:BTCUSD') && dashJs.includes('BITSTAMP:ETHUSD') && dashJs.includes('OANDA:XAUUSD') && dashJs.includes('FX:EURUSD'));
+  assert.ok(dashJs.includes('allow_symbol_change: true') && dashJs.includes('hide_side_toolbar: false'));
+  assert.ok(dashCss.includes('.fv-tv-wrap'));
+});
 
 console.log(`\nALL ${passed} VERIFICATION CHECKS PASSED.`);
