@@ -66,7 +66,7 @@ const requiredFiles = [
   'core/Database.php', 'core/Response.php', 'core/Security.php', 'core/AuditLogger.php', 'core/Auth.php', 'core/AccessControlService.php', 'core/EntitlementService.php',
   'services/SmsOtpService.php', 'services/GoogleOAuthService.php', 'services/RazorpayService.php', 'services/GeminiService.php', 'services/OpenAIService.php', 'services/MarketDataService.php',
   'api/index.php', 'api/routes_auth.php', 'api/routes_billing.php', 'api/routes_ai.php', 'api/routes_trading.php', 'api/routes_admin.php',
-  'assets/css/theme.css', 'assets/js/api.js', 'assets/js/calculators.js', 'assets/js/annotator.js', 'assets/js/public-shell.js', 'assets/js/dashboard.js', 'assets/js/admin.js',
+  'assets/css/theme.css', 'assets/css/dashboard.css', 'assets/js/api.js', 'assets/js/calculators.js', 'assets/js/annotator.js', 'assets/js/public-shell.js', 'assets/js/dashboard.js', 'assets/js/admin.js',
   'assets/images/hero-terminal.jpg', 'assets/images/ai-vision-scan.jpg', 'assets/images/smc-architecture.jpg', 'assets/images/favicon.svg', 'assets/images/logo-hg.svg',
   'index.html', 'platform.html', 'about.html', 'ai-analysis.html', 'signals.html', 'features.html', 'tools.html', 'academy.html', 'pricing.html', 'how-it-works.html',
   'contact.html', 'faq.html', 'login.html', 'register.html', 'admin-login.html', 'terms.html', 'privacy.html', 'risk-disclaimer.html',
@@ -179,7 +179,7 @@ check('dashboard.js includes Chart Intelligence setup levels, inline follow-up Q
   const dash = fs.readFileSync(path.join(root, 'assets/js/dashboard.js'), 'utf8');
   assert.ok(dash.includes('rep-followup-form'));
   assert.ok(dash.includes('deleteAnalysis'));
-  assert.ok(dash.includes('5. Possible Trade Setup'));
+  assert.ok(dash.includes('8. Possible Trading Setup'));
 });
 
 console.log('\n6. Verifying Google OAuth 2.0 Integration & Safeguards...');
@@ -342,7 +342,7 @@ check('Dashboard JS implements full-width Chart Intelligence below input, clicka
   const ann = fs.readFileSync(path.join(root, 'assets/js/annotator.js'), 'utf8');
   const css = fs.readFileSync(path.join(root, 'assets/css/theme.css'), 'utf8');
   assert.ok(dash.includes('an-question') && dash.includes('an-result-panel'));
-  assert.ok(dash.includes('1. Market Overview') && dash.includes('6. Final AI Conclusion'));
+  assert.ok(dash.includes('1. Market Overview') && dash.includes('11. Final Conclusion'));
   assert.ok(dash.includes('openImageModal') && dash.includes('reanalyzeSavedReport') && dash.includes('hv-clickable-row'));
   assert.ok(ann.includes('data-img-loading') && ann.includes('onOpenOriginal'));
   assert.ok(css.includes('.hv-modal-backdrop') && css.includes('.hv-report-section'));
@@ -434,7 +434,7 @@ check('Overview 6 KPIs, Chart Intelligence depths, History search/pagination & T
   const dash = fs.readFileSync(path.join(root, 'assets/js/dashboard.js'), 'utf8');
   const rAi = fs.readFileSync(path.join(root, 'api/routes_ai.php'), 'utf8');
   const rTr = fs.readFileSync(path.join(root, 'api/routes_trading.php'), 'utf8');
-  assert.ok(dash.includes('Welcome back,') && dash.includes('hv-grid-6'));
+  assert.ok(dash.includes('fv-kpi-grid') && dash.includes('hv-grid-6'));
   assert.ok(dash.includes('value="basic"') && dash.includes('an-replace-img') && dash.includes('internal_external_liquidity'));
   assert.ok(dash.includes('hist-search') && dash.includes('hist-pager'));
   assert.ok(dash.includes('mtf-pre-swing') && dash.includes('asst-clear-btn'));
@@ -493,6 +493,23 @@ check('Admin Control Center includes Chart Intelligence Monitor & Market Data/Er
   assert.ok(rAdm.includes('admin/chart-monitor') && rAdm.includes('admin/market-status'));
   assert.ok(admJs.includes('renderChartMonitor') && admJs.includes('renderMarketStatus'));
   assert.ok(admHtml.includes("HVAdmin.go('chart-monitor')") && admHtml.includes("HVAdmin.go('market-status')"));
+});
+
+console.log('\n16. Verifying Premium FinTech Dashboard Redesign (Phases 1-6)...');
+check('FinTech dashboard stylesheet and shell features (collapsible rail, global search, notif bell, theme toggle) exist', () => {
+  const dashCss = fs.readFileSync(path.join(root, 'assets/css/dashboard.css'), 'utf8');
+  const dashHtml = fs.readFileSync(path.join(root, 'dashboard/index.html'), 'utf8');
+  const dashJs = fs.readFileSync(path.join(root, 'assets/js/dashboard.js'), 'utf8');
+  assert.ok(dashCss.includes('.fv-shell') && dashCss.includes('.fv-kpi-grid') && dashCss.includes('.fv-step-loader'));
+  assert.ok(dashHtml.includes('dashboard.css') && dashHtml.includes('sidebar-collapse-btn') && dashHtml.includes('global-search-input') && dashHtml.includes('notif-bell-btn') && dashHtml.includes('dash-theme-toggle'));
+  assert.ok(dashJs.includes('toggleDesktopCollapse') && dashJs.includes('initGlobalSearch') && dashJs.includes('initNotifPopover') && dashJs.includes('toggleTheme'));
+});
+check('Overview renders 4 real DB-backed SVG charts & Chart Intelligence supports 11 report sections + stepped loader', () => {
+  const dashJs = fs.readFileSync(path.join(root, 'assets/js/dashboard.js'), 'utf8');
+  const rTr = fs.readFileSync(path.join(root, 'api/routes_trading.php'), 'utf8');
+  assert.ok(rTr.includes('equity_series') && rTr.includes('activity_series') && rTr.includes('watchlist_quotes'));
+  assert.ok(dashJs.includes('Equity Curve') && dashJs.includes('Win / Loss Distribution') && dashJs.includes('Monthly Performance') && dashJs.includes('Trading Activity (7 Days)'));
+  assert.ok(dashJs.includes('an-step-loader') && dashJs.includes('copy-report-btn') && dashJs.includes('9. Entry, Stop Loss and Targets'));
 });
 
 console.log(`\nALL ${passed} VERIFICATION CHECKS PASSED.`);

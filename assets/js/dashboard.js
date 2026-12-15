@@ -17,6 +17,12 @@ const HVDash = {
   },
 
   async init() {
+    if (localStorage.getItem('hv_dash_theme') === 'light') {
+      document.body.classList.add('hv-dash-light');
+    }
+    if (localStorage.getItem('hv_sidebar_collapsed') === '1') {
+      document.body.classList.add('hv-sidebar-collapsed');
+    }
     try {
       const me = await HVApi.get('auth/me');
       if (!me.data.authenticated) {
@@ -44,12 +50,21 @@ const HVDash = {
         this.state.tradingConfig = cfg.data;
       } catch {}
 
+      this.initGlobalSearch();
+      this.initNotifPopover();
+
       document.addEventListener('click', (ev) => {
-        const wrap = document.querySelector('.hv-dropdown-wrap');
+        const pWrap = document.getElementById('profile-wrap');
         const dd = document.getElementById('user-dropdown');
-        if (dd && wrap && !wrap.contains(ev.target)) {
-          dd.classList.remove('open');
-        }
+        if (dd && pWrap && !pWrap.contains(ev.target)) dd.classList.remove('open');
+
+        const nWrap = document.getElementById('notif-wrap');
+        const np = document.getElementById('notif-popover');
+        if (np && nWrap && !nWrap.contains(ev.target)) np.classList.remove('open');
+
+        const sWrap = document.getElementById('global-search-wrap');
+        const sr = document.getElementById('global-search-results');
+        if (sr && sWrap && !sWrap.contains(ev.target)) sr.classList.remove('open');
       });
 
       window.addEventListener('hashchange', () => {
@@ -64,6 +79,127 @@ const HVDash = {
     } catch (err) {
       document.getElementById('dash-main').innerHTML = `<div class="hv-card hv-banner-error">Session error: ${HVApi.escapeHtml(err.message)}. <a href="/login.html" class="btn btn-primary btn-sm">Sign In</a></div>`;
     }
+  },
+
+  toggleDesktopCollapse() {
+    const collapsed = document.body.classList.toggle('hv-sidebar-collapsed');
+    localStorage.setItem('hv_sidebar_collapsed', collapsed ? '1' : '0');
+  },
+
+  toggleTheme() {
+    const isLight = document.body.classList.toggle('hv-dash-light');
+    localStorage.setItem('hv_dash_theme', isLight ? 'light' : 'dark');
+  },
+
+  initGlobalSearch() {
+    const input = document.getElementById('global-search-input');
+    const results = document.getElementById('global-search-results');
+    if (!input || !results) return;
+
+    const moduleIndex = [
+      { type: 'Page', title: 'Dashboard Overview', view: 'overview' },
+      { type: 'Page', title: 'AI Chart Analyzer', view: 'analyzer' },
+      { type: 'Page', title: 'Multi-Timeframe Analysis', view: 'mtf' },
+      { type: 'Page', title: 'AI Trading Assistant', view: 'assistant' },
+      { type: 'Page', title: 'Trading Signals', view: 'signals' },
+      { type: 'Page', title: 'Market Scanner', view: 'scanner' },
+      { type: 'Page', title: 'Market Watchlist', view: 'watchlist' },
+      { type: 'Page', title: 'Trading Tools & Calculators', view: 'tools' },
+      { type: 'Page', title: 'Economic Calendar', view: 'calendar' },
+      { type: 'Page', title: 'Trading Journal', view: 'journal' },
+      { type: 'Page', title: 'Portfolio Tracker', view: 'portfolio' },
+      { type: 'Page', title: 'Strategy Backtesting', view: 'backtesting' },
+      { type: 'Page', title: 'Analysis History', view: 'history' },
+      { type: 'Page', title: 'Bookmarked Reports', view: 'bookmarks' },
+      { type: 'Page', title: 'Trading Academy', view: 'academy' },
+      { type: 'Page', title: 'Learning Progress', view: 'progress' },
+      { type: 'Page', title: 'Profile', view: 'profile' },
+      { type: 'Page', title: 'Account Settings', view: 'settings' },
+      { type: 'Page', title: 'Security', view: 'security' },
+      { type: 'Page', title: 'Help & Support', view: 'support' },
+    ];
+
+    const runQuery = () => {
+      const q = input.value.trim().toLowerCase();
+      if (!q) { results.classList.remove('open'); return; }
+      const hits = [];
+      for (const m of moduleIndex) {
+        if (m.title.toLowerCase().includes(q) || m.view.includes(q)) hits.push(m);
+      }
+      for (const a of (this.state.analyses || []).slice(0, 30)) {
+        const lbl = `${a.instrument} (${a.timeframe})`;
+        if (lbl.toLowerCase().includes(q) || String(a.market_bias || '').toLowerCase().includes(q)) {
+          hits.push({ type: 'Report', title: `${lbl} — ${a.market_bias || a.status}`, uuid: a.uuid });
+        }
+      }
+      const top = hits.slice(0, 8);
+      results.innerHTML = top.length
+        ? top.map((h, idx) => `
+            <button type="button" class="fv-search-hit" data-idx="${idx}">
+              <span>${HVApi.escapeHtml(h.title)}</span>
+              <span class="hv-badge">${HVApi.escapeHtml(h.type)}</span>
+            </button>`).join('')
+        : '<div style="padding:10px; font-size:12px; color:var(--text-muted);">No matching workspace pages or saved reports.</div>';
+      results.querySelectorAll('.fv-search-hit').forEach((btn, idx) => {
+        btn.addEventListener('click', () => {
+          const item = top[idx];
+          results.classList.remove('open');
+          input.value = '';
+          if (item.uuid) this.openHistoryDetail(item.uuid, false, 'overview');
+          else if (item.view) this.go(item.view);
+        });
+      });
+      results.classList.add('open');
+    };
+
+    input.addEventListener('input', runQuery);
+    input.addEventListener('focus', () => { if (input.value.trim()) runQuery(); });
+    document.addEventListener('keydown', (ev) => {
+      if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'k') {
+        ev.preventDefault();
+        input.focus();
+      } else if (ev.key === 'Escape') {
+        results.classList.remove('open');
+      }
+    });
+  },
+
+  initNotifPopover() {
+    const bell = document.getElementById('notif-bell-btn');
+    const pop = document.getElementById('notif-popover');
+    if (!bell || !pop) return;
+    bell.addEventListener('click', async (ev) => {
+      ev.stopPropagation();
+      document.getElementById('user-dropdown')?.classList.remove('open');
+      const willOpen = !pop.classList.contains('open');
+      pop.classList.toggle('open', willOpen);
+      if (!willOpen) return;
+      const list = document.getElementById('notif-popover-list');
+      try {
+        const res = await HVApi.get('notifications');
+        const rows = (res.data || []).slice(0, 6);
+        list.innerHTML = rows.length
+          ? rows.map(n => `
+              <div style="padding:7px 4px; border-bottom:1px solid var(--border-subtle); opacity:${n.is_read ? 0.65 : 1};">
+                <div style="font-weight:600; color:var(--text-primary);">${HVApi.escapeHtml(n.title)}</div>
+                <div style="font-size:11.5px; color:var(--text-muted); margin-top:2px;">${HVApi.escapeHtml(n.message)}</div>
+              </div>`).join('')
+          : '<div style="padding:12px 4px; color:var(--text-muted);">No unread notifications.</div>';
+      } catch {
+        list.innerHTML = '<div style="padding:10px 4px; color:var(--text-muted);">Unable to load notifications.</div>';
+      }
+    });
+  },
+
+  renderSkeleton(cards = 4) {
+    return `
+      <div class="fv-section-card" style="margin-bottom:16px;">
+        <div class="fv-skeleton" style="height:24px; width:220px; margin-bottom:10px;"></div>
+        <div class="fv-skeleton" style="height:14px; width:360px; max-width:100%;"></div>
+      </div>
+      <div class="hv-grid-2">
+        ${Array.from({ length: cards }).map(() => '<div class="fv-section-card"><div class="fv-skeleton" style="height:96px; width:100%;"></div></div>').join('')}
+      </div>`;
   },
 
   getUserInitials(name, email = '') {
@@ -152,10 +288,10 @@ const HVDash = {
       academy: ['Learning', 'Trading Academy'],
       progress: ['Learning', 'Learning Progress'],
       profile: ['Account', 'Profile'],
-      settings: ['Account', 'Settings'],
+      settings: ['Account', 'Account Settings'],
       notifications: ['Account', 'Notifications'],
       security: ['Account', 'Security'],
-      support: ['Account', 'Support / Help'],
+      support: ['Account', 'Help & Support'],
     };
     const pair = labels[view] || ['Workspace', 'Dashboard Overview'];
     crumbEl.innerHTML = `<span>${HVApi.escapeHtml(pair[0])}</span><span>/</span><strong>${HVApi.escapeHtml(pair[1])}</strong>`;
@@ -283,192 +419,369 @@ const HVDash = {
     });
   },
 
-  // 1. DASHBOARD OVERVIEW (Clean 6-KPI Trading Workspace)
+  // 1. DASHBOARD OVERVIEW (FinTech KPI Strip + 4 Real Performance Charts + Recent Analyses & Watchlist)
   async renderOverview() {
     const main = document.getElementById('dash-main');
-    main.innerHTML = '<div class="hv-card"><div class="hv-micro-label">Loading Workspace Overview...</div></div>';
+    main.innerHTML = this.renderSkeleton(4);
     try {
       const res = await HVApi.get('dashboard/overview');
       const d = res.data;
       this.state.entitlements = d.entitlements || this.state.entitlements;
-      if (d.unread_notifications > 0) {
-        const b = document.getElementById('notif-badge');
-        b.style.display = 'inline-flex';
-        b.textContent = d.unread_notifications;
+      if (Array.isArray(d.recent_analyses)) {
+        this.state.analyses = d.recent_analyses;
+      }
+      const badgeEl = document.getElementById('notif-badge');
+      if (badgeEl) {
+        if (d.unread_notifications > 0) {
+          badgeEl.style.display = 'inline-flex';
+          badgeEl.textContent = d.unread_notifications;
+        } else {
+          badgeEl.style.display = 'none';
+        }
       }
 
-      const js = d.journal_stats || { total_trades: 0, win_rate: 0, avg_rr: 0, net_pnl: 0, max_drawdown: 0 };
+      const js = d.journal_stats || { total_trades: 0, winning_trades: 0, losing_trades: 0, breakeven_trades: 0, win_rate: 0, avg_rr: 0, profit_factor: 0, net_pnl: 0, max_drawdown: 0, equity_series: [], monthly_breakdown: {} };
       const chartEnt = this.getEntitlement('ai_chart_analysis');
       const totalAnalyses = Number(d.total_analyses ?? (d.recent_analyses || []).length);
-      const userContact = this.state.user.phone || this.state.user.email || '';
       const firstName = String(this.state.user.full_name || 'Trader').trim().split(/\s+/)[0] || 'Trader';
       const hr = new Date().getHours();
       const dayPart = hr < 12 ? 'Good morning' : (hr < 17 ? 'Good afternoon' : 'Good evening');
-      const dateStr = new Date().toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
+      const dateStr = new Date().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
       const acad = d.academy_progress || { completed_lessons: 0, total_lessons: 16 };
       const acadPct = acad.total_lessons > 0 ? Math.min(100, Math.round((acad.completed_lessons / acad.total_lessons) * 100)) : 0;
       const sys = d.system_status || { database: 'Connected', ai_analysis: 'Operational', market_feed: 'Demo Mode', platform_access: 'Open Access' };
-      const recentTrades = Array.isArray(d.recent_trades) ? d.recent_trades : [];
+      const watchlist = Array.isArray(d.watchlist) ? d.watchlist : [];
+      const qData = d.watchlist_quotes || { connected: false, quotes: [] };
+      const quotesMap = {};
+      (qData.quotes || []).forEach(q => { if (q && q.symbol) quotesMap[String(q.symbol).toUpperCase().replace(/[^A-Z0-9]/g, '')] = q; });
+
+      const buildEquitySvg = () => {
+        const pts = Array.isArray(js.equity_series) ? js.equity_series : [];
+        if (pts.length < 2) {
+          return `<div class="fv-empty-state">Log at least 1 closed trade in your Trading Journal to plot your live cumulative equity curve.<br/><button type="button" class="btn btn-secondary btn-sm" style="margin-top:10px;" onclick="HVDash.go('journal')">Add Journal Trade</button></div>`;
+        }
+        const vals = pts.map(p => Number(p.equity));
+        const minV = Math.min(0, ...vals);
+        const maxV = Math.max(1, ...vals);
+        const span = Math.max(1, maxV - minV);
+        const coords = pts.map((p, idx) => {
+          const x = 14 + (idx / (pts.length - 1)) * 572;
+          const y = 142 - (((Number(p.equity) - minV) / span) * 120);
+          return `${x.toFixed(1)},${y.toFixed(1)}`;
+        });
+        const stroke = Number(js.net_pnl) >= 0 ? '#10b981' : '#ef4444';
+        const areaCoords = `14,142 ${coords.join(' ')} 586,142`;
+        return `
+          <svg viewBox="0 0 600 156" style="width:100%; height:158px; display:block;" aria-label="Equity curve chart">
+            <defs>
+              <linearGradient id="fvEqGrad" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stop-color="${stroke}" stop-opacity="0.28"/>
+                <stop offset="100%" stop-color="${stroke}" stop-opacity="0.01"/>
+              </linearGradient>
+            </defs>
+            <line x1="14" y1="142" x2="586" y2="142" stroke="rgba(148,163,184,0.16)" stroke-width="1"/>
+            <polygon points="${areaCoords}" fill="url(#fvEqGrad)" />
+            <polyline fill="none" stroke="${stroke}" stroke-width="2.2" stroke-linejoin="round" points="${coords.join(' ')}" />
+          </svg>
+          <div class="hv-flex-between" style="font-size:11.5px; color:var(--text-muted); margin-top:6px;">
+            <span>${pts.length - 1} tracked trade(s)</span>
+            <span class="tabular-nums">Max DD: -${js.max_drawdown} &bull; Profit Factor: ${js.profit_factor ?? 0}</span>
+          </div>`;
+      };
+
+      const buildWinLossChart = () => {
+        const w = Number(js.winning_trades || 0);
+        const l = Number(js.losing_trades || 0);
+        const be = Number(js.breakeven_trades || 0);
+        const closed = w + l + be;
+        if (closed === 0) {
+          return `<div class="fv-empty-state">Win / Loss / Breakeven ratios populate automatically from your closed journal executions.</div>`;
+        }
+        const wp = Math.round((w / closed) * 100);
+        const lp = Math.round((l / closed) * 100);
+        const bp = Math.max(0, 100 - wp - lp);
+        const r = 44;
+        const c = 2 * Math.PI * r;
+        const wLen = (wp / 100) * c;
+        const lLen = (lp / 100) * c;
+        return `
+          <div style="display:flex; align-items:center; gap:20px; flex-wrap:wrap;">
+            <svg width="112" height="112" viewBox="0 0 112 112" aria-label="Win loss distribution">
+              <circle cx="56" cy="56" r="${r}" fill="none" stroke="rgba(148,163,184,0.16)" stroke-width="11"/>
+              <circle cx="56" cy="56" r="${r}" fill="none" stroke="#10b981" stroke-width="11" stroke-dasharray="${wLen.toFixed(1)} ${c.toFixed(1)}" transform="rotate(-90 56 56)"/>
+              <circle cx="56" cy="56" r="${r}" fill="none" stroke="#ef4444" stroke-width="11" stroke-dasharray="${lLen.toFixed(1)} ${c.toFixed(1)}" stroke-dashoffset="${(-wLen).toFixed(1)}" transform="rotate(-90 56 56)"/>
+              <text x="56" y="60" text-anchor="middle" fill="var(--text-primary)" font-size="15" font-weight="700" font-family="JetBrains Mono, monospace">${js.win_rate}%</text>
+            </svg>
+            <div style="flex:1; min-width:160px; display:flex; flex-direction:column; gap:8px; font-size:12.5px;">
+              <div class="hv-flex-between"><span><span style="color:#10b981;">&#9679;</span> Wins</span><strong class="tabular-nums">${w} (${wp}%)</strong></div>
+              <div class="hv-flex-between"><span><span style="color:#ef4444;">&#9679;</span> Losses</span><strong class="tabular-nums">${l} (${lp}%)</strong></div>
+              <div class="hv-flex-between"><span><span style="color:#94a3b8;">&#9679;</span> Breakeven</span><strong class="tabular-nums">${be} (${bp}%)</strong></div>
+            </div>
+          </div>`;
+      };
+
+      const buildMonthlyChart = () => {
+        const entries = Object.entries(js.monthly_breakdown || {}).slice(-6);
+        if (!entries.length) {
+          return `<div class="fv-empty-state">Monthly performance bars will appear after you record your first trade.</div>`;
+        }
+        const maxAbs = Math.max(1, ...entries.map(([, v]) => Math.abs(Number(v.net_pnl || 0))));
+        return `
+          <div style="display:flex; align-items:flex-end; gap:10px; height:142px; padding-top:12px;">
+            ${entries.map(([mo, v]) => {
+              const pnl = Number(v.net_pnl || 0);
+              const h = Math.max(10, Math.round((Math.abs(pnl) / maxAbs) * 96));
+              const col = pnl >= 0 ? '#10b981' : '#ef4444';
+              return `
+                <div style="flex:1; display:flex; flex-direction:column; align-items:center; gap:5px; min-width:0;">
+                  <span class="tabular-nums" style="font-size:10.5px; color:${col};">${pnl >= 0 ? '+' : ''}${Math.round(pnl)}</span>
+                  <div style="width:100%; max-width:34px; height:${h}px; border-radius:4px 4px 0 0; background:${col}; opacity:0.88;"></div>
+                  <span class="tabular-nums" style="font-size:10.5px; color:var(--text-muted);">${HVApi.escapeHtml(mo.slice(2))}</span>
+                </div>`;
+            }).join('')}
+          </div>`;
+      };
+
+      const buildActivityChart = () => {
+        const act = Array.isArray(d.activity_series) ? d.activity_series : [];
+        const totalAct = act.reduce((s, x) => s + Number(x.analyses || 0) + Number(x.trades || 0), 0);
+        if (!act.length || totalAct === 0) {
+          return `<div class="fv-empty-state">Analyze charts or log journal entries to visualize your 7-day trading activity cadence.</div>`;
+        }
+        const maxDay = Math.max(1, ...act.map(x => Number(x.analyses || 0) + Number(x.trades || 0)));
+        return `
+          <div style="display:flex; align-items:flex-end; gap:10px; height:128px; padding-top:8px;">
+            ${act.map(day => {
+              const aCnt = Number(day.analyses || 0);
+              const tCnt = Number(day.trades || 0);
+              const ah = Math.round((aCnt / maxDay) * 86);
+              const th = Math.round((tCnt / maxDay) * 86);
+              return `
+                <div style="flex:1; display:flex; flex-direction:column; align-items:center; gap:4px;">
+                  <span class="tabular-nums" style="font-size:10.5px; color:var(--text-secondary);">${aCnt + tCnt}</span>
+                  <div style="display:flex; gap:3px; align-items:flex-end; height:88px;">
+                    <div title="Analyses: ${aCnt}" style="width:10px; height:${Math.max(3, ah)}px; background:#10b981; border-radius:3px 3px 0 0;"></div>
+                    <div title="Journal Trades: ${tCnt}" style="width:10px; height:${Math.max(3, th)}px; background:#38bdf8; border-radius:3px 3px 0 0;"></div>
+                  </div>
+                  <span style="font-size:10.5px; color:var(--text-muted);">${HVApi.escapeHtml(day.label)}</span>
+                </div>`;
+            }).join('')}
+          </div>
+          <div style="display:flex; gap:14px; font-size:11px; color:var(--text-muted); margin-top:6px;">
+            <span><span style="color:#10b981;">&#9632;</span> Chart Analyses</span>
+            <span><span style="color:#38bdf8;">&#9632;</span> Journal Trades</span>
+          </div>`;
+      };
 
       main.innerHTML = `
-        <div class="hv-flex-between" style="margin-bottom:20px; flex-wrap:wrap; gap:12px;">
+        <!-- Welcome Banner -->
+        <div class="fv-page-head">
           <div>
-            <h1 style="margin:0; font-size:24px;">Welcome back, ${HVApi.escapeHtml(firstName)}</h1>
-            <div style="color:var(--text-muted); font-size:13px; margin-top:3px;">
-              <span>${dayPart} &bull; ${HVApi.escapeHtml(dateStr)}</span>
-              ${userContact ? ` &bull; <span class="tabular-nums">${HVApi.escapeHtml(userContact)}</span>` : ''}
-            </div>
+            <div class="hv-micro-label" style="color:var(--accent); margin-bottom:4px;">HARSHVIK GROUP WORKSPACE &bull; ${HVApi.escapeHtml(dateStr)}</div>
+            <h1 class="fv-page-title">${dayPart}, ${HVApi.escapeHtml(firstName)}</h1>
+            <p class="fv-page-sub">Rule-based Smart Money intelligence, structured execution tracking, and portfolio oversight.</p>
           </div>
           <div style="display:flex; gap:8px; flex-wrap:wrap;">
-            <button type="button" class="btn btn-secondary" onclick="HVDash.go('tools')">Trading Tools</button>
-            <button type="button" class="btn btn-secondary" onclick="HVDash.go('mtf')">Multi-Timeframe</button>
+            <button type="button" class="btn btn-secondary" onclick="HVDash.go('signals')">Trading Signals</button>
             <button type="button" class="btn btn-primary" onclick="HVDash.go('analyzer')">+ Analyze New Chart</button>
           </div>
         </div>
 
-        <!-- 6 Summary Cards -->
-        <div class="hv-grid-6" style="margin-bottom:20px;">
-          <div class="hv-card hv-card-compact hv-clickable-row" onclick="HVDash.go('history')">
-            <div class="hv-micro-label">Chart Analyses</div>
-            <div class="hv-metric-value" style="margin:6px 0;">${totalAnalyses}</div>
-            <div style="font-size:12px; color:var(--text-muted);">${totalAnalyses ? 'Open analysis history' : 'Upload first screenshot'}</div>
-          </div>
-          <div class="hv-card hv-card-compact hv-clickable-row" onclick="HVDash.go('journal')">
-            <div class="hv-micro-label">Trading Journal</div>
-            <div class="hv-metric-value" style="margin:6px 0;">${js.total_trades}</div>
-            <div style="font-size:12px; color:var(--text-muted);">${js.total_trades ? 'Logged executions' : 'No trades logged yet'}</div>
-          </div>
-          <div class="hv-card hv-card-compact hv-clickable-row" onclick="HVDash.go('journal')">
-            <div class="hv-micro-label">Win Rate</div>
-            <div class="hv-metric-value" style="margin:6px 0;">${js.total_trades > 0 ? `${js.win_rate}%` : '—'}</div>
-            <div style="font-size:12px; color:var(--text-muted);">${js.total_trades > 0 ? `Avg R:R ${js.avg_rr}` : 'Calculated after 1st closed trade'}</div>
-          </div>
-          <div class="hv-card hv-card-compact hv-clickable-row" onclick="HVDash.go('journal')">
-            <div class="hv-micro-label">Net Journal P&amp;L</div>
-            <div class="hv-metric-value" style="margin:6px 0; color:${js.net_pnl > 0 ? 'var(--bullish)' : js.net_pnl < 0 ? 'var(--bearish)' : 'var(--text-primary)'};">
-              ${js.total_trades > 0 ? `${js.net_pnl >= 0 ? '+' : ''}${js.net_pnl}` : '0'}
+        <!-- 6 FinTech KPI Cards -->
+        <div class="fv-kpi-grid">
+          <div class="fv-kpi-card" onclick="HVDash.go('history')">
+            <div class="fv-kpi-top">
+              <span class="hv-micro-label">Total Chart Analyses</span>
+              <span class="fv-kpi-icon"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 3v18h18"/><path d="m19 9-5 5-4-4-3 3"/></svg></span>
             </div>
-            <div style="font-size:12px; color:var(--text-muted);">${js.total_trades > 0 ? `Max DD -${js.max_drawdown}` : 'Realized net journal result'}</div>
+            <div class="fv-kpi-val">${totalAnalyses}</div>
+            <div class="fv-kpi-foot">${totalAnalyses ? 'View saved reports' : 'Upload first screenshot'}</div>
           </div>
-          <div class="hv-card hv-card-compact hv-clickable-row" onclick="HVDash.go('watchlist')">
-            <div class="hv-micro-label">Watchlist</div>
-            <div class="hv-metric-value" style="margin:6px 0;">${(d.watchlist || []).length}</div>
-            <div style="font-size:12px; color:var(--text-muted);">${(d.watchlist || []).length ? 'Tracked instruments' : 'Add symbols to track'}</div>
+
+          <div class="fv-kpi-card" onclick="HVDash.go('journal')">
+            <div class="fv-kpi-top">
+              <span class="hv-micro-label">Journal Entries</span>
+              <span class="fv-kpi-icon"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/></svg></span>
+            </div>
+            <div class="fv-kpi-val">${js.total_trades || 0}</div>
+            <div class="fv-kpi-foot">${js.total_trades ? `${js.winning_trades || 0}W / ${js.losing_trades || 0}L logged` : 'No trades logged yet'}</div>
           </div>
-          <div class="hv-card hv-card-compact hv-clickable-row" onclick="HVDash.go('analyzer')">
-            <div class="hv-micro-label">AI Analysis Access</div>
-            <div class="hv-metric-value" style="margin:6px 0; font-size:18px; color:${chartEnt.allowed ? 'var(--bullish)' : 'var(--warning)'};">${HVApi.escapeHtml(chartEnt.allowed ? 'Active' : chartEnt.status)}</div>
-            <div style="font-size:12px; color:var(--text-muted);">${chartEnt.allowed ? 'Analysis Engine ready' : 'Check workspace notice'}</div>
+
+          <div class="fv-kpi-card" onclick="HVDash.go('journal')">
+            <div class="fv-kpi-top">
+              <span class="hv-micro-label">Win Rate</span>
+              <span class="fv-kpi-icon"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/></svg></span>
+            </div>
+            <div class="fv-kpi-val">${js.total_trades > 0 ? `${js.win_rate}%` : '&mdash;'}</div>
+            <div class="fv-kpi-foot">${js.total_trades > 0 ? `Avg R:R 1:${js.avg_rr}` : 'Calculated after closed trade'}</div>
+          </div>
+
+          <div class="fv-kpi-card" onclick="HVDash.go('journal')">
+            <div class="fv-kpi-top">
+              <span class="hv-micro-label">Net P&amp;L</span>
+              <span class="fv-kpi-icon"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="22 7 13.5 15.5 8.5 10.5 2 17"/><polyline points="16 7 22 7 22 13"/></svg></span>
+            </div>
+            <div class="fv-kpi-val" style="color:${Number(js.net_pnl) > 0 ? 'var(--bullish)' : Number(js.net_pnl) < 0 ? 'var(--bearish)' : 'var(--text-primary)'};">
+              ${js.total_trades > 0 ? `${Number(js.net_pnl) >= 0 ? '+' : ''}${js.net_pnl}` : '0'}
+            </div>
+            <div class="fv-kpi-foot">${js.total_trades > 0 ? `Max DD -${js.max_drawdown}` : 'Realized net journal result'}</div>
+          </div>
+
+          <div class="fv-kpi-card" onclick="HVDash.go('watchlist')">
+            <div class="fv-kpi-top">
+              <span class="hv-micro-label">Active Watchlist</span>
+              <span class="fv-kpi-icon"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg></span>
+            </div>
+            <div class="fv-kpi-val">${watchlist.length}</div>
+            <div class="fv-kpi-foot">${watchlist.length ? 'Tracked instruments' : 'Add symbols to track'}</div>
+          </div>
+
+          <div class="fv-kpi-card" onclick="HVDash.go('analyzer')">
+            <div class="fv-kpi-top">
+              <span class="hv-micro-label">AI Analysis Status</span>
+              <span class="fv-kpi-icon"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2v4"/><path d="M12 18v4"/><path d="M4.93 4.93l2.83 2.83"/><path d="M16.24 16.24l2.83 2.83"/><path d="M2 12h4"/><path d="M18 12h4"/></svg></span>
+            </div>
+            <div class="fv-kpi-val" style="font-size:17px; color:${chartEnt.allowed ? 'var(--bullish)' : 'var(--warning)'};">${HVApi.escapeHtml(chartEnt.allowed ? 'Operational' : chartEnt.status)}</div>
+            <div class="fv-kpi-foot">${HVApi.escapeHtml(sys.ai_analysis)} &bull; ${HVApi.escapeHtml(sys.platform_access)}</div>
           </div>
         </div>
 
-        <div class="hv-grid-2" style="align-items:start; gap:18px; margin-bottom:18px;">
+        <!-- Quick Actions -->
+        <div class="fv-quick-grid">
+          <button type="button" class="fv-quick-btn" onclick="HVDash.go('analyzer')">
+            <span class="fv-quick-btn-icon"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 3v18h18"/><path d="m19 9-5 5-4-4-3 3"/></svg></span>
+            <div><strong style="font-size:12.5px; display:block;">Analyze New Chart</strong><span style="font-size:11px; color:var(--text-muted);">SMC &amp; ICT screenshot scan</span></div>
+          </button>
+          <button type="button" class="fv-quick-btn" onclick="HVDash.go('assistant')">
+            <span class="fv-quick-btn-icon"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/></svg></span>
+            <div><strong style="font-size:12.5px; display:block;">Open AI Assistant</strong><span style="font-size:11px; color:var(--text-muted);">Context-linked guidance</span></div>
+          </button>
+          <button type="button" class="fv-quick-btn" onclick="HVDash.go('journal')">
+            <span class="fv-quick-btn-icon"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14"/><path d="M5 12h14"/></svg></span>
+            <div><strong style="font-size:12.5px; display:block;">Add Journal Entry</strong><span style="font-size:11px; color:var(--text-muted);">Log execution &amp; review</span></div>
+          </button>
+          <button type="button" class="fv-quick-btn" onclick="HVDash.go('scanner')">
+            <span class="fv-quick-btn-icon"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg></span>
+            <div><strong style="font-size:12.5px; display:block;">Open Market Scanner</strong><span style="font-size:11px; color:var(--text-muted);">BOS, sweeps &amp; zones</span></div>
+          </button>
+          <button type="button" class="fv-quick-btn" onclick="HVDash.go('tools')">
+            <span class="fv-quick-btn-icon"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect width="16" height="20" x="4" y="2" rx="2"/><line x1="8" x2="16" y1="6" y2="6"/></svg></span>
+            <div><strong style="font-size:12.5px; display:block;">Calculate Position Size</strong><span style="font-size:11px; color:var(--text-muted);">Lot size &amp; R:R math</span></div>
+          </button>
+        </div>
+
+        <!-- Trading Performance Visualizations (100% Real DB Records) -->
+        <div class="hv-grid-2" style="margin-bottom:18px;">
+          <section class="fv-section-card">
+            <div class="fv-card-header">
+              <h2 class="fv-card-title">Equity Curve</h2>
+              <span class="hv-badge">${js.total_trades > 0 ? `Net ${Number(js.net_pnl) >= 0 ? '+' : ''}${js.net_pnl}` : 'Journal Telemetry'}</span>
+            </div>
+            ${buildEquitySvg()}
+          </section>
+
+          <section class="fv-section-card">
+            <div class="fv-card-header">
+              <h2 class="fv-card-title">Win / Loss Distribution</h2>
+              <span class="hv-badge">${js.total_trades > 0 ? `PF ${js.profit_factor ?? 0}` : 'No Closed Trades'}</span>
+            </div>
+            ${buildWinLossChart()}
+          </section>
+
+          <section class="fv-section-card">
+            <div class="fv-card-header">
+              <h2 class="fv-card-title">Monthly Performance</h2>
+              <span class="hv-badge">Realized P&amp;L</span>
+            </div>
+            ${buildMonthlyChart()}
+          </section>
+
+          <section class="fv-section-card">
+            <div class="fv-card-header">
+              <h2 class="fv-card-title">Trading Activity (7 Days)</h2>
+              <span class="hv-badge">Analyses &amp; Trades</span>
+            </div>
+            ${buildActivityChart()}
+          </section>
+        </div>
+
+        <!-- Recent Chart Analyses & Market Watchlist -->
+        <div class="hv-grid-asymmetric" style="align-items:start; margin-bottom:18px;">
+          <section class="fv-section-card">
+            <div class="fv-card-header">
+              <h2 class="fv-card-title">Recent Chart Analyses</h2>
+              <button type="button" class="btn btn-ghost btn-sm" onclick="HVDash.go('history')">View Full History &rarr;</button>
+            </div>
+            ${(d.recent_analyses || []).length ? `
+              <div class="hv-table-wrap">
+                <table class="hv-table">
+                  <thead><tr><th>Instrument</th><th>TF</th><th>Date</th><th>Bias</th><th>Status</th><th>Action</th></tr></thead>
+                  <tbody>
+                    ${d.recent_analyses.map(a => {
+                      const bStr = String(a.market_bias || 'NEUTRAL');
+                      return `
+                        <tr class="hv-clickable-row" onclick="HVDash.openHistoryDetail('${HVApi.escapeHtml(a.uuid)}', false, 'overview')">
+                          <td><strong>${HVApi.escapeHtml(a.instrument)}</strong><div style="font-size:11px; color:var(--text-muted);">${HVApi.escapeHtml(a.market_code)}</div></td>
+                          <td><span class="hv-badge">${HVApi.escapeHtml(a.timeframe)}</span></td>
+                          <td class="tabular-nums" style="font-size:12px;">${HVApi.escapeHtml(String(a.created_at || '').slice(0, 16))}</td>
+                          <td><span class="hv-badge ${bStr.toUpperCase().includes('BULL') ? 'hv-badge-bullish' : bStr.toUpperCase().includes('BEAR') ? 'hv-badge-bearish' : ''}">${HVApi.escapeHtml(bStr)}</span></td>
+                          <td><span class="hv-badge">${HVApi.escapeHtml(a.status)}</span></td>
+                          <td><button type="button" class="btn btn-secondary btn-sm">View Report</button></td>
+                        </tr>`;
+                    }).join('')}
+                  </tbody>
+                </table>
+              </div>
+            ` : `<div class="fv-empty-state">No chart analyses saved yet.<br/><button type="button" class="btn btn-primary btn-sm" style="margin-top:10px;" onclick="HVDash.go('analyzer')">Analyze First Chart</button></div>`}
+          </section>
+
           <div style="display:flex; flex-direction:column; gap:18px;">
-            <div class="hv-card">
-              <div class="hv-flex-between" style="margin-bottom:14px;">
-                <h3 style="margin:0; font-size:16px;">Recent Chart Analyses</h3>
-                <button type="button" class="btn btn-ghost btn-sm" onclick="HVDash.go('history')">View All &rarr;</button>
-              </div>
-              <div style="display:flex; flex-direction:column; gap:8px;">
-                ${(d.recent_analyses || []).length ? d.recent_analyses.map(a => `
-                  <button type="button" class="hv-clickable-item" onclick="HVDash.openHistoryDetail('${HVApi.escapeHtml(a.uuid)}', false, 'overview')">
-                    <div style="min-width:0;">
-                      <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
-                        <strong>${HVApi.escapeHtml(a.instrument)}</strong>
-                        <span class="hv-badge">${HVApi.escapeHtml(a.timeframe)}</span>
-                        <span style="font-size:11.5px; color:var(--text-muted);">${HVApi.escapeHtml(a.market_code)}</span>
-                      </div>
-                      <div style="font-size:11.5px; color:var(--text-muted); margin-top:3px;">${HVApi.escapeHtml(a.created_at)}</div>
-                    </div>
-                    <div style="display:flex; align-items:center; gap:8px; flex-shrink:0;">
-                      <span class="hv-badge ${String(a.market_bias).includes('BULL') ? 'hv-badge-bullish' : String(a.market_bias).includes('BEAR') ? 'hv-badge-bearish' : ''}">${HVApi.escapeHtml(a.market_bias || a.status)}</span>
-                      <span style="font-size:12px; color:var(--text-secondary);">Open &rarr;</span>
-                    </div>
-                  </button>
-                `).join('') : '<div style="color:var(--text-muted); font-size:13px; padding:10px 0;">No chart analyses yet. <button type="button" class="btn btn-primary btn-sm" style="margin-left:8px;" onclick="HVDash.go(\'analyzer\')">Analyze New Chart</button></div>'}
-              </div>
-            </div>
-
-            <div class="hv-card">
-              <div class="hv-flex-between" style="margin-bottom:12px;">
-                <h3 style="margin:0; font-size:16px;">Trading Journal Summary</h3>
-                <button type="button" class="btn btn-ghost btn-sm" onclick="HVDash.go('journal')">Open Journal &rarr;</button>
-              </div>
-              ${recentTrades.length ? `
-                <div style="display:flex; flex-direction:column; gap:8px;">
-                  ${recentTrades.map(rt => `
-                    <div class="hv-flex-between" style="padding:8px 10px; border:1px solid var(--border-subtle); border-radius:6px; background:var(--bg-canvas); font-size:12.5px;">
-                      <span><strong>${HVApi.escapeHtml(rt.instrument)}</strong> <span class="hv-badge ${rt.direction === 'LONG' ? 'hv-badge-bullish' : 'hv-badge-bearish'}">${HVApi.escapeHtml(rt.direction)}</span></span>
-                      <span class="tabular-nums">${rt.pnl_amount !== null ? (Number(rt.pnl_amount) >= 0 ? '+' : '') + rt.pnl_amount : HVApi.escapeHtml(rt.result)}</span>
-                    </div>
-                  `).join('')}
-                </div>
-              ` : '<div style="color:var(--text-muted); font-size:13px;">No trades logged yet. Record your setups to measure win rate and expectancy.</div>'}
-            </div>
-          </div>
-
-          <div style="display:flex; flex-direction:column; gap:18px;">
-            <div class="hv-card">
-              <div class="hv-flex-between" style="margin-bottom:12px;">
-                <h3 style="margin:0; font-size:16px;">Trading Tools Shortcuts</h3>
-                <button type="button" class="btn btn-ghost btn-sm" onclick="HVDash.go('tools')">All Tools &rarr;</button>
-              </div>
-              <div class="hv-shortcut-grid">
-                <button type="button" class="hv-shortcut-btn" onclick="HVDash.go('tools')"><strong style="font-size:13px;">Position Size</strong><span style="font-size:11.5px; color:var(--text-muted);">Risk % &amp; lot size</span></button>
-                <button type="button" class="hv-shortcut-btn" onclick="HVDash.go('tools')"><strong style="font-size:13px;">Risk / Reward</strong><span style="font-size:11.5px; color:var(--text-muted);">R multiple &amp; breakeven</span></button>
-                <button type="button" class="hv-shortcut-btn" onclick="HVDash.go('tools')"><strong style="font-size:13px;">Fibonacci &amp; Pivots</strong><span style="font-size:11.5px; color:var(--text-muted);">OTE &amp; key zones</span></button>
-                <button type="button" class="hv-shortcut-btn" onclick="HVDash.go('signals')"><strong style="font-size:13px;">Trading Signals</strong><span style="font-size:11.5px; color:var(--text-muted);">Approved setups</span></button>
-              </div>
-            </div>
-
-            <div class="hv-card">
-              <div class="hv-flex-between" style="margin-bottom:12px;">
-                <h3 style="margin:0; font-size:16px;">Watchlist Summary</h3>
+            <section class="fv-section-card">
+              <div class="fv-card-header">
+                <h2 class="fv-card-title">Market Watchlist</h2>
                 <button type="button" class="btn btn-ghost btn-sm" onclick="HVDash.go('watchlist')">Manage &rarr;</button>
               </div>
-              <div style="display:flex; gap:8px; flex-wrap:wrap;">
-                ${(d.watchlist || []).length ? d.watchlist.map(w => `<span class="hv-badge">${w.is_favourite ? '★ ' : ''}${HVApi.escapeHtml(w.instrument)} (${HVApi.escapeHtml(w.market_code)})</span>`).join('') : '<span style="color:var(--text-muted); font-size:13px;">No watchlist instruments saved yet.</span>'}
-              </div>
-            </div>
+              ${watchlist.length ? `
+                <div class="hv-table-wrap">
+                  <table class="hv-table">
+                    <thead><tr><th>Symbol</th><th>Price</th><th>Change</th></tr></thead>
+                    <tbody>
+                      ${watchlist.slice(0, 6).map(w => {
+                        const norm = String(w.instrument).toUpperCase().replace(/[^A-Z0-9]/g, '');
+                        const q = quotesMap[norm] || null;
+                        const chg = q && q.percent_change !== null ? Number(q.percent_change) : null;
+                        return `
+                          <tr>
+                            <td><strong>${HVApi.escapeHtml(w.instrument)}</strong><div style="font-size:11px; color:var(--text-muted);">${HVApi.escapeHtml(w.market_code)}</div></td>
+                            <td class="tabular-nums">${q && q.price !== null ? q.price : '<span style="color:var(--text-muted); font-size:11.5px;">Feed Pending</span>'}</td>
+                            <td class="tabular-nums">${chg !== null ? `<span class="hv-badge ${chg >= 0 ? 'hv-badge-bullish' : 'hv-badge-bearish'}">${chg >= 0 ? '+' : ''}${chg}%</span>` : '<span style="color:var(--text-muted); font-size:11.5px;">&mdash;</span>'}</td>
+                          </tr>`;
+                      }).join('')}
+                    </tbody>
+                  </table>
+                </div>
+              ` : `<div class="fv-empty-state">No symbols in watchlist.<br/><button type="button" class="btn btn-secondary btn-sm" style="margin-top:8px;" onclick="HVDash.go('watchlist')">Add Instruments</button></div>`}
+            </section>
 
-            <div class="hv-card">
-              <div class="hv-flex-between" style="margin-bottom:10px;">
-                <h3 style="margin:0; font-size:16px;">Recent Activity</h3>
-              </div>
-              <div style="display:flex; flex-direction:column; gap:8px;">
-                ${(d.recent_activity || []).length ? d.recent_activity.map(act => `
-                  <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; padding-bottom:8px; border-bottom:1px solid var(--border-subtle); font-size:12.5px;">
-                    <div style="min-width:0;">
-                      ${act.kind === 'analysis' && act.uuid
-                        ? `<button type="button" class="btn btn-ghost btn-sm" style="padding:0; min-height:auto; font-weight:600; color:var(--text-primary);" onclick="HVDash.openHistoryDetail('${HVApi.escapeHtml(act.uuid)}', false, 'overview')">${HVApi.escapeHtml(act.title)}</button>`
-                        : `<div style="font-weight:600;">${HVApi.escapeHtml(act.title)}</div>`}
-                      <div style="font-size:11.5px; color:var(--text-muted);">${HVApi.escapeHtml(act.meta)}</div>
-                    </div>
-                    <span class="tabular-nums" style="font-size:11px; color:var(--text-muted); flex-shrink:0;">${HVApi.escapeHtml(act.timestamp)}</span>
-                  </div>
-                `).join('') : '<div style="color:var(--text-muted); font-size:13px;">No recent analyses or journal activity yet.</div>'}
-              </div>
-            </div>
-
-            <div class="hv-card">
-              <div class="hv-flex-between" style="margin-bottom:10px;">
-                <h3 style="margin:0; font-size:16px;">Learning Progress &amp; System Status</h3>
+            <section class="fv-section-card">
+              <div class="fv-card-header">
+                <h2 class="fv-card-title">Learning &amp; System Health</h2>
                 <button type="button" class="btn btn-ghost btn-sm" onclick="HVDash.go('academy')">Academy &rarr;</button>
               </div>
               <div style="margin-bottom:12px;">
                 <div class="hv-flex-between" style="font-size:12px; color:var(--text-secondary); margin-bottom:5px;">
-                  <span>Trading Academy Completion</span>
-                  <span class="tabular-nums">${acad.completed_lessons} / ${acad.total_lessons} (${acadPct}%)</span>
+                  <span>Academy Progress</span>
+                  <strong class="tabular-nums">${acad.completed_lessons} / ${acad.total_lessons} (${acadPct}%)</strong>
                 </div>
                 <div class="hv-bar-track"><div class="hv-bar-fill bullish" style="width:${acadPct}%;"></div></div>
               </div>
               <div class="hv-grid-2" style="gap:8px; font-size:12px;">
                 <div style="padding:7px 10px; border:1px solid var(--border-subtle); border-radius:6px; background:var(--bg-canvas);"><span style="color:var(--text-muted);">Database:</span> <strong style="color:var(--bullish);">${HVApi.escapeHtml(sys.database)}</strong></div>
                 <div style="padding:7px 10px; border:1px solid var(--border-subtle); border-radius:6px; background:var(--bg-canvas);"><span style="color:var(--text-muted);">AI Engine:</span> <strong>${HVApi.escapeHtml(sys.ai_analysis)}</strong></div>
-                <div style="padding:7px 10px; border:1px solid var(--border-subtle); border-radius:6px; background:var(--bg-canvas);"><span style="color:var(--text-muted);">Market Feed:</span> <strong>${HVApi.escapeHtml(sys.market_feed)}</strong></div>
-                <div style="padding:7px 10px; border:1px solid var(--border-subtle); border-radius:6px; background:var(--bg-canvas);"><span style="color:var(--text-muted);">Access Mode:</span> <strong>${HVApi.escapeHtml(sys.platform_access)}</strong></div>
+                <div style="padding:7px 10px; border:1px solid var(--border-subtle); border-radius:6px; background:var(--bg-canvas);"><span style="color:var(--text-muted);">Quotes Feed:</span> <strong>${HVApi.escapeHtml(sys.market_feed)}</strong></div>
+                <div style="padding:7px 10px; border:1px solid var(--border-subtle); border-radius:6px; background:var(--bg-canvas);"><span style="color:var(--text-muted);">Signals Published:</span> <strong class="tabular-nums">${d.published_signals_count ?? 0}</strong></div>
               </div>
-            </div>
+            </section>
           </div>
         </div>
       `;
@@ -646,8 +959,30 @@ const HVDash = {
       if (!file) { HVApi.toast('Please select a chart image.', 'error'); return; }
 
       btn.disabled = true;
-      btn.textContent = 'Analyzing Chart Structure...';
-      resultPanel.innerHTML = `<div class="hv-card"><div class="hv-micro-label">AI Processing</div><p style="color:var(--text-secondary); margin:8px 0 0; font-size:13px;">Inspecting market structure, Order Blocks, FVGs, Liquidity, and chart-supported levels...</p></div>`;
+      btn.textContent = 'Analyzing Chart...';
+      resultPanel.innerHTML = `
+        <div class="fv-section-card">
+          <div class="hv-flex-between" style="margin-bottom:10px;">
+            <strong style="font-size:14px;">Chart Intelligence Processing</strong>
+            <span class="hv-badge hv-badge-info">Vision Engine Active</span>
+          </div>
+          <div class="fv-step-loader" id="an-step-loader">
+            <div class="fv-step-pill active" data-step="0"><span>1.</span><span>Validating Image</span></div>
+            <div class="fv-step-pill" data-step="1"><span>2.</span><span>Market Structure</span></div>
+            <div class="fv-step-pill" data-step="2"><span>3.</span><span>Zones &amp; Liquidity</span></div>
+            <div class="fv-step-pill" data-step="3"><span>4.</span><span>Compiling Report</span></div>
+          </div>
+        </div>`;
+      let stepIdx = 0;
+      const stepTimer = setInterval(() => {
+        const pills = document.querySelectorAll('#an-step-loader .fv-step-pill');
+        if (!pills.length) { clearInterval(stepTimer); return; }
+        pills.forEach((p, i) => {
+          p.classList.toggle('done', i < stepIdx);
+          p.classList.toggle('active', i === stepIdx);
+        });
+        if (stepIdx < 3) stepIdx++;
+      }, 1400);
       try {
         const fd = new FormData();
         fd.append('chart_image', file);
@@ -659,15 +994,18 @@ const HVDash = {
         fd.append('user_question', document.getElementById('an-question').value.trim());
 
         const res = await HVApi.post('ai/analyze-chart', fd);
+        clearInterval(stepTimer);
         this.state.activeReport = res.data;
         await this.refreshEntitlements();
         this.renderAnalysisReport(res.data, resultPanel);
         resultPanel.scrollIntoView({ behavior: 'smooth', block: 'start' });
         HVApi.toast(res.message, 'success');
       } catch (err) {
+        clearInterval(stepTimer);
         HVApi.toast(err.message, 'error');
         resultPanel.innerHTML = `<div class="hv-card hv-banner-error">${HVApi.escapeHtml(err.message)}</div>`;
       } finally {
+        clearInterval(stepTimer);
         btn.disabled = false;
         btn.textContent = 'Analyze Chart';
       }
@@ -712,6 +1050,14 @@ const HVDash = {
     const findConcept = (...keys) => keys.map(k => concepts[k]).find(c => c && this.isIdentifiable(c.finding));
     const bosItem = findConcept('bos');
     const chochItem = findConcept('choch', 'mss');
+    const hasBosChoch = Boolean(bosItem || chochItem);
+
+    const obItems = ['ob', 'breaker', 'mitigation']
+      .map(k => concepts[k])
+      .filter(c => c && this.isIdentifiable(c.finding));
+    const fvgItems = ['fvg', 'ifvg', 'volume_imbalance']
+      .map(k => concepts[k])
+      .filter(c => c && this.isIdentifiable(c.finding));
 
     const zoneRows = [];
     for (const z of (Array.isArray(rep.key_zones) ? rep.key_zones : [])) {
@@ -726,12 +1072,8 @@ const HVDash = {
     for (const [key, label] of [
       ['sr', 'Support & Resistance'],
       ['supply_demand', 'Supply & Demand'],
-      ['ob', 'Order Blocks'],
-      ['breaker', 'Breaker Blocks'],
-      ['mitigation', 'Mitigation Blocks'],
-      ['fvg', 'Fair Value Gaps (FVG)'],
-      ['ifvg', 'Inverse FVG'],
       ['equilibrium', 'Premium / Discount / Equilibrium'],
+      ['ote', 'Optimal Trade Entry (OTE)'],
     ]) {
       if (concepts[key] && this.isIdentifiable(concepts[key].finding)) {
         zoneRows.push({
@@ -741,6 +1083,7 @@ const HVDash = {
         });
       }
     }
+    const pois = Array.isArray(rep.points_of_interest) ? rep.points_of_interest.filter(p => this.isIdentifiable(p)) : [];
 
     const liqObj = rep.liquidity_analysis || {};
     const bslVal = this.isIdentifiable(liqObj.buy_side_liquidity) ? liqObj.buy_side_liquidity : (findConcept('bsl')?.finding || '');
@@ -749,31 +1092,31 @@ const HVDash = {
     const ieLiqVal = this.isIdentifiable(liqObj.internal_external_liquidity) ? liqObj.internal_external_liquidity : (findConcept('irl', 'erl')?.finding || '');
     const hasLiquidity = Boolean(bslVal || sslVal || sweepVal || ieLiqVal);
 
-    const hasTradeSetup = this.isIdentifiable(rep.possible_entry)
-      || this.isIdentifiable(rep.stop_loss)
-      || this.isIdentifiable(rep.take_profit)
-      || this.isIdentifiable(rep.trade_direction);
+    const hasTradeSetup = this.isIdentifiable(rep.trade_direction) || this.isIdentifiable(rep.setup_notes);
+    const hasLevels = this.isIdentifiable(rep.possible_entry) || this.isIdentifiable(rep.stop_loss) || this.isIdentifiable(rep.take_profit);
+    const hasRR = this.isIdentifiable(rep.risk_reward);
 
     let threadUuid = data.assistant_thread_uuid || '';
     const existingFollowUps = Array.isArray(data.follow_up_messages) ? data.follow_up_messages : [];
 
     container.innerHTML = `
-      <div class="hv-card" style="margin-bottom:16px;">
+      <div class="fv-section-card" style="margin-bottom:16px;">
         <div class="hv-flex-between" style="flex-wrap:wrap; gap:10px; margin-bottom:12px;">
           <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
-            ${opts.onBack ? `<button type="button" id="rep-back-btn" class="btn btn-secondary btn-sm">← ${HVApi.escapeHtml(opts.backLabel || 'Back to Analysis History')}</button>` : ''}
+            ${opts.onBack ? `<button type="button" id="rep-back-btn" class="btn btn-secondary btn-sm">&larr; ${HVApi.escapeHtml(opts.backLabel || 'Back to Analysis History')}</button>` : ''}
             <div>
-              <h2 style="margin:0; font-size:20px;">${HVApi.escapeHtml(instLabel)} ${tfLabel ? `<span class="hv-badge">${HVApi.escapeHtml(tfLabel)}</span>` : ''}</h2>
+              <h2 style="margin:0; font-size:19px;">${HVApi.escapeHtml(instLabel)} ${tfLabel ? `<span class="hv-badge">${HVApi.escapeHtml(tfLabel)}</span>` : ''}</h2>
               <div style="font-size:12px; color:var(--text-muted); margin-top:2px;">
-                ${[marketLabel, platformLabel, depthLabel ? `Depth: ${depthLabel}` : '', dateLabel].filter(Boolean).map(x => HVApi.escapeHtml(x)).join(' • ')}
+                ${[marketLabel, platformLabel, depthLabel ? `Depth: ${depthLabel}` : '', dateLabel].filter(Boolean).map(x => HVApi.escapeHtml(x)).join(' &bull; ')}
               </div>
             </div>
           </div>
           <div style="display:flex; gap:6px; flex-wrap:wrap;">
-            ${data.image_url ? `<button type="button" id="rep-open-img-btn" class="btn btn-secondary btn-sm">Open Original Chart</button>` : ''}
+            ${data.image_url ? `<button type="button" id="rep-open-img-btn" class="btn btn-secondary btn-sm">Enlarge Chart</button>` : ''}
             ${data.analysis_uuid ? `<button type="button" id="rep-reanalyze-btn" class="btn btn-secondary btn-sm">Re-Analyze</button>` : ''}
-            <button type="button" class="btn btn-secondary btn-sm" id="dl-report-btn">Download JSON</button>
-            <button type="button" class="btn btn-primary btn-sm" onclick="HVDash.askAssistantAbout('${HVApi.escapeHtml(data.analysis_uuid)}')">Full Assistant</button>
+            <button type="button" class="btn btn-secondary btn-sm" id="copy-report-btn">Copy Summary</button>
+            <button type="button" class="btn btn-secondary btn-sm" id="dl-report-btn">Export JSON</button>
+            <button type="button" class="btn btn-primary btn-sm" onclick="HVDash.askAssistantAbout('${HVApi.escapeHtml(data.analysis_uuid)}')">Ask Assistant</button>
             ${opts.onDelete ? `<button type="button" class="btn btn-danger btn-sm" id="del-report-btn">Delete</button>` : ''}
           </div>
         </div>
@@ -785,10 +1128,10 @@ const HVDash = {
       </div>
 
       <div class="hv-report-stack">
-        <!-- 1. Market Overview & Executive Summary -->
-        <section class="hv-report-section">
-          <div class="hv-report-section-title">
-            <span>1. Market Overview &amp; Executive Summary</span>
+        <!-- 1. Market Overview -->
+        <section class="fv-section-card">
+          <div class="fv-card-header">
+            <h3 class="fv-card-title">1. Market Overview</h3>
             <div style="display:flex; gap:6px; flex-wrap:wrap;">
               <span class="hv-badge ${bias.toUpperCase().includes('BULL') ? 'hv-badge-bullish' : bias.toUpperCase().includes('BEAR') ? 'hv-badge-bearish' : ''}">${HVApi.escapeHtml(bias)}</span>
               ${this.isIdentifiable(rep.confidence) ? `<span class="hv-badge hv-badge-info">Confidence: ${HVApi.escapeHtml(rep.confidence)}</span>` : ''}
@@ -796,8 +1139,8 @@ const HVDash = {
           </div>
           <div class="hv-grid-4" style="gap:12px;">
             <div><div class="hv-micro-label">Instrument</div><div style="font-weight:600; margin-top:3px;">${HVApi.escapeHtml(instLabel)}${marketLabel ? ` (${HVApi.escapeHtml(marketLabel)})` : ''}</div></div>
-            <div><div class="hv-micro-label">Timeframe</div><div style="font-weight:600; margin-top:3px;">${HVApi.escapeHtml(tfLabel || '—')}</div></div>
-            <div><div class="hv-micro-label">Market Bias</div><div style="font-weight:600; margin-top:3px;">${HVApi.escapeHtml(bias)}</div></div>
+            <div><div class="hv-micro-label">Timeframe</div><div style="font-weight:600; margin-top:3px;">${HVApi.escapeHtml(tfLabel || '&mdash;')}</div></div>
+            <div><div class="hv-micro-label">Directional Bias</div><div style="font-weight:600; margin-top:3px;">${HVApi.escapeHtml(bias)}</div></div>
             <div><div class="hv-micro-label">Analysis Date</div><div class="tabular-nums" style="font-size:12.5px; margin-top:3px;">${HVApi.escapeHtml(dateLabel || 'Just now')}</div></div>
           </div>
           ${userQ ? `
@@ -810,76 +1153,118 @@ const HVDash = {
         </section>
 
         <!-- 2. Trend & Market Structure -->
-        <section class="hv-report-section">
-          <h3 class="hv-report-section-title"><span>2. Trend &amp; Market Structure</span></h3>
+        <section class="fv-section-card">
+          <div class="fv-card-header"><h3 class="fv-card-title">2. Trend &amp; Market Structure</h3></div>
           <div class="hv-grid-2" style="gap:12px; margin-bottom:10px;">
             <div><div class="hv-micro-label">Overall Trend</div><div style="font-weight:600; margin-top:3px;">${HVApi.escapeHtml(trend)}</div></div>
             ${this.isIdentifiable(rep.hh_hl_lh_ll) ? `<div><div class="hv-micro-label">Swing Progression (HH / HL / LH / LL)</div><div style="margin-top:3px; font-size:13px;">${HVApi.escapeHtml(rep.hh_hl_lh_ll)}</div></div>` : ''}
           </div>
-          ${(bosItem || chochItem) ? `
-            <div class="hv-grid-2" style="gap:12px; margin-bottom:10px;">
-              ${bosItem ? `<div style="padding:10px; background:var(--bg-canvas); border:1px solid var(--border-subtle); border-radius:6px;"><div class="hv-micro-label">Break of Structure (BOS)</div><div style="font-size:13px; margin-top:4px;">${HVApi.escapeHtml(bosItem.finding)}</div></div>` : ''}
-              ${chochItem ? `<div style="padding:10px; background:var(--bg-canvas); border:1px solid var(--border-subtle); border-radius:6px;"><div class="hv-micro-label">${HVApi.escapeHtml(chochItem.name)}</div><div style="font-size:13px; margin-top:4px;">${HVApi.escapeHtml(chochItem.finding)}</div></div>` : ''}
-            </div>
-          ` : ''}
           <p style="margin:0 0 8px; font-size:13.5px; line-height:1.6;">${HVApi.escapeHtml(rep.market_structure_summary || fallback)}</p>
           ${this.isIdentifiable(rep.candlestick_observations) ? `<div style="font-size:12.5px; color:var(--text-secondary);"><strong>Candlestick Behavior:</strong> ${HVApi.escapeHtml(rep.candlestick_observations)}</div>` : ''}
         </section>
 
-        <!-- 3. Key Price Zones -->
-        ${zoneRows.length ? `
-          <section class="hv-report-section">
-            <h3 class="hv-report-section-title"><span>3. Key Price Zones</span></h3>
-            <div class="hv-table-wrap">
-              <table class="hv-table">
-                <thead><tr><th>Zone / Concept</th><th>Level / Code</th><th>Chart Observation</th></tr></thead>
-                <tbody>
-                  ${zoneRows.map(r => `
-                    <tr>
-                      <td><strong>${HVApi.escapeHtml(r.category)}</strong></td>
-                      <td class="tabular-nums">${HVApi.escapeHtml(r.level)}</td>
-                      <td style="color:var(--text-secondary);">${HVApi.escapeHtml(r.details)}</td>
-                    </tr>
-                  `).join('')}
-                </tbody>
-              </table>
-            </div>
-          </section>
-        ` : ''}
-
-        <!-- 4. Liquidity Analysis -->
-        ${hasLiquidity ? `
-          <section class="hv-report-section">
-            <h3 class="hv-report-section-title"><span>4. Liquidity Analysis</span></h3>
+        <!-- 3. BOS / CHoCH -->
+        ${hasBosChoch ? `
+          <section class="fv-section-card">
+            <div class="fv-card-header"><h3 class="fv-card-title">3. BOS / CHoCH</h3></div>
             <div class="hv-grid-2" style="gap:12px;">
-              ${bslVal ? `<div style="padding:10px; background:var(--bg-canvas); border:1px solid var(--border-subtle); border-radius:6px;"><div class="hv-micro-label">Buy-Side Liquidity (BSL)</div><div style="font-size:13px; margin-top:4px;">${HVApi.escapeHtml(bslVal)}</div></div>` : ''}
-              ${sslVal ? `<div style="padding:10px; background:var(--bg-canvas); border:1px solid var(--border-subtle); border-radius:6px;"><div class="hv-micro-label">Sell-Side Liquidity (SSL)</div><div style="font-size:13px; margin-top:4px;">${HVApi.escapeHtml(sslVal)}</div></div>` : ''}
-              ${sweepVal ? `<div style="padding:10px; background:var(--bg-canvas); border:1px solid var(--border-subtle); border-radius:6px;"><div class="hv-micro-label">Liquidity Sweeps</div><div style="font-size:13px; margin-top:4px;">${HVApi.escapeHtml(sweepVal)}</div></div>` : ''}
-              ${ieLiqVal ? `<div style="padding:10px; background:var(--bg-canvas); border:1px solid var(--border-subtle); border-radius:6px;"><div class="hv-micro-label">Internal / External Liquidity</div><div style="font-size:13px; margin-top:4px;">${HVApi.escapeHtml(ieLiqVal)}</div></div>` : ''}
+              ${bosItem ? `<div style="padding:11px; background:var(--bg-canvas); border:1px solid var(--border-subtle); border-radius:6px;"><div class="hv-micro-label">Break of Structure (BOS)</div><div style="font-size:13px; margin-top:4px;">${HVApi.escapeHtml(bosItem.finding)}</div></div>` : ''}
+              ${chochItem ? `<div style="padding:11px; background:var(--bg-canvas); border:1px solid var(--border-subtle); border-radius:6px;"><div class="hv-micro-label">${HVApi.escapeHtml(chochItem.name)}</div><div style="font-size:13px; margin-top:4px;">${HVApi.escapeHtml(chochItem.finding)}</div></div>` : ''}
             </div>
           </section>
         ` : ''}
 
-        <!-- 5. Possible Trade Setup -->
+        <!-- 4. Order Blocks -->
+        ${obItems.length ? `
+          <section class="fv-section-card">
+            <div class="fv-card-header"><h3 class="fv-card-title">4. Order Blocks</h3></div>
+            <div class="hv-grid-2" style="gap:12px;">
+              ${obItems.map(c => `<div style="padding:11px; background:var(--bg-canvas); border:1px solid var(--border-subtle); border-radius:6px;"><div class="hv-micro-label">${HVApi.escapeHtml(c.name)} (${HVApi.escapeHtml(c.short_code)})</div><div style="font-size:13px; margin-top:4px;">${HVApi.escapeHtml(c.finding)}</div></div>`).join('')}
+            </div>
+          </section>
+        ` : ''}
+
+        <!-- 5. Fair Value Gaps -->
+        ${fvgItems.length ? `
+          <section class="fv-section-card">
+            <div class="fv-card-header"><h3 class="fv-card-title">5. Fair Value Gaps</h3></div>
+            <div class="hv-grid-2" style="gap:12px;">
+              ${fvgItems.map(c => `<div style="padding:11px; background:var(--bg-canvas); border:1px solid var(--border-subtle); border-radius:6px;"><div class="hv-micro-label">${HVApi.escapeHtml(c.name)} (${HVApi.escapeHtml(c.short_code)})</div><div style="font-size:13px; margin-top:4px;">${HVApi.escapeHtml(c.finding)}</div></div>`).join('')}
+            </div>
+          </section>
+        ` : ''}
+
+        <!-- 6. Liquidity Analysis -->
+        ${hasLiquidity ? `
+          <section class="fv-section-card">
+            <div class="fv-card-header"><h3 class="fv-card-title">6. Liquidity Analysis</h3></div>
+            <div class="hv-grid-2" style="gap:12px;">
+              ${bslVal ? `<div style="padding:11px; background:var(--bg-canvas); border:1px solid var(--border-subtle); border-radius:6px;"><div class="hv-micro-label">Buy-Side Liquidity (BSL)</div><div style="font-size:13px; margin-top:4px;">${HVApi.escapeHtml(bslVal)}</div></div>` : ''}
+              ${sslVal ? `<div style="padding:11px; background:var(--bg-canvas); border:1px solid var(--border-subtle); border-radius:6px;"><div class="hv-micro-label">Sell-Side Liquidity (SSL)</div><div style="font-size:13px; margin-top:4px;">${HVApi.escapeHtml(sslVal)}</div></div>` : ''}
+              ${sweepVal ? `<div style="padding:11px; background:var(--bg-canvas); border:1px solid var(--border-subtle); border-radius:6px;"><div class="hv-micro-label">Liquidity Sweeps</div><div style="font-size:13px; margin-top:4px;">${HVApi.escapeHtml(sweepVal)}</div></div>` : ''}
+              ${ieLiqVal ? `<div style="padding:11px; background:var(--bg-canvas); border:1px solid var(--border-subtle); border-radius:6px;"><div class="hv-micro-label">Internal / External Liquidity</div><div style="font-size:13px; margin-top:4px;">${HVApi.escapeHtml(ieLiqVal)}</div></div>` : ''}
+            </div>
+          </section>
+        ` : ''}
+
+        <!-- 7. Key Price Zones -->
+        ${(zoneRows.length || pois.length) ? `
+          <section class="fv-section-card">
+            <div class="fv-card-header"><h3 class="fv-card-title">7. Key Price Zones</h3></div>
+            ${zoneRows.length ? `
+              <div class="hv-table-wrap">
+                <table class="hv-table">
+                  <thead><tr><th>Zone / Concept</th><th>Level / Code</th><th>Chart Observation</th></tr></thead>
+                  <tbody>
+                    ${zoneRows.map(r => `
+                      <tr>
+                        <td><strong>${HVApi.escapeHtml(r.category)}</strong></td>
+                        <td class="tabular-nums">${HVApi.escapeHtml(r.level)}</td>
+                        <td style="color:var(--text-secondary);">${HVApi.escapeHtml(r.details)}</td>
+                      </tr>
+                    `).join('')}
+                  </tbody>
+                </table>
+              </div>
+            ` : ''}
+            ${pois.length ? `<div style="margin-top:10px; display:flex; gap:6px; flex-wrap:wrap;">${pois.map(p => `<span class="hv-badge">${HVApi.escapeHtml(p)}</span>`).join('')}</div>` : ''}
+          </section>
+        ` : ''}
+
+        <!-- 8. Possible Trading Setup -->
         ${hasTradeSetup ? `
-          <section class="hv-report-section">
-            <div class="hv-report-section-title">
-              <span>5. Possible Trade Setup</span>
+          <section class="fv-section-card">
+            <div class="fv-card-header">
+              <h3 class="fv-card-title">8. Possible Trading Setup</h3>
               ${this.isIdentifiable(rep.trade_direction) ? `<span class="hv-badge ${rep.trade_direction === 'LONG' ? 'hv-badge-bullish' : rep.trade_direction === 'SHORT' ? 'hv-badge-bearish' : ''}">${HVApi.escapeHtml(rep.trade_direction)}</span>` : ''}
             </div>
-            <div class="hv-grid-4" style="gap:12px;">
-              <div><div class="hv-micro-label">Entry Zone</div><div class="tabular-nums" style="font-weight:600; margin-top:3px;">${HVApi.escapeHtml(rep.possible_entry || fallback)}</div></div>
-              <div><div class="hv-micro-label">Stop Loss</div><div class="tabular-nums" style="font-weight:600; margin-top:3px;">${HVApi.escapeHtml(rep.stop_loss || fallback)}</div></div>
-              <div><div class="hv-micro-label">Take Profit</div><div class="tabular-nums" style="font-weight:600; margin-top:3px;">${HVApi.escapeHtml(rep.take_profit || fallback)}</div></div>
-              <div><div class="hv-micro-label">Risk-to-Reward</div><div class="tabular-nums" style="font-weight:600; margin-top:3px;">${HVApi.escapeHtml(this.isIdentifiable(rep.risk_reward) ? rep.risk_reward : 'Not Identifiable from the uploaded chart.')}</div></div>
-            </div>
-            ${rep.setup_notes ? `<div style="font-size:12.5px; color:var(--text-secondary); margin-top:10px; padding-top:8px; border-top:1px solid var(--border-subtle);"><strong>Invalidation / Notes:</strong> ${HVApi.escapeHtml(rep.setup_notes)}</div>` : ''}
+            ${rep.setup_notes ? `<p style="margin:0; font-size:13px; color:var(--text-secondary);">${HVApi.escapeHtml(rep.setup_notes)}</p>` : '<div style="font-size:13px; color:var(--text-secondary);">Directional setup supported by visible structural evidence.</div>'}
           </section>
         ` : ''}
 
-        <!-- 6. Final AI Conclusion & Risk Notice -->
-        <section class="hv-report-section">
-          <h3 class="hv-report-section-title"><span>6. Final AI Conclusion</span></h3>
+        <!-- 9. Entry, Stop Loss and Targets -->
+        ${hasLevels ? `
+          <section class="fv-section-card">
+            <div class="fv-card-header"><h3 class="fv-card-title">9. Entry, Stop Loss and Targets</h3></div>
+            <div class="hv-grid-3" style="gap:12px;">
+              <div><div class="hv-micro-label">Entry Zone</div><div class="tabular-nums" style="font-weight:600; margin-top:3px;">${HVApi.escapeHtml(rep.possible_entry || fallback)}</div></div>
+              <div><div class="hv-micro-label">Stop Loss</div><div class="tabular-nums" style="font-weight:600; margin-top:3px; color:var(--bearish);">${HVApi.escapeHtml(rep.stop_loss || fallback)}</div></div>
+              <div><div class="hv-micro-label">Targets (Take Profit)</div><div class="tabular-nums" style="font-weight:600; margin-top:3px; color:var(--bullish);">${HVApi.escapeHtml(rep.take_profit || fallback)}</div></div>
+            </div>
+          </section>
+        ` : ''}
+
+        <!-- 10. Risk/Reward -->
+        ${hasRR ? `
+          <section class="fv-section-card">
+            <div class="fv-card-header"><h3 class="fv-card-title">10. Risk/Reward</h3></div>
+            <div class="tabular-nums" style="font-size:18px; font-weight:700; color:var(--accent);">${HVApi.escapeHtml(rep.risk_reward)}</div>
+          </section>
+        ` : ''}
+
+        <!-- 11. Final Conclusion -->
+        <section class="fv-section-card">
+          <div class="fv-card-header"><h3 class="fv-card-title">11. Final Conclusion</h3></div>
           ${this.isIdentifiable(rep.conclusion) ? `<p style="margin:0 0 10px; font-size:13.5px; line-height:1.6;">${HVApi.escapeHtml(rep.conclusion)}</p>` : ''}
           <div style="font-size:12px; color:var(--text-muted); padding:10px 12px; background:var(--bg-canvas); border:1px solid var(--border-subtle); border-radius:6px;">
             ${HVApi.escapeHtml(rep.risk_note || 'Structural observation only. Not financial advice or profit guarantee.')}
@@ -887,8 +1272,8 @@ const HVDash = {
         </section>
 
         ${conceptRows.length ? `
-          <details class="hv-card hv-card-compact">
-            <summary style="cursor:pointer; font-weight:600; font-size:13px;">View Detailed Concept Breakdown (${conceptRows.length} Enabled)</summary>
+          <details class="fv-section-card" style="padding:14px 18px;">
+            <summary style="cursor:pointer; font-weight:600; font-size:13px;">View All Enabled Concept Findings (${conceptRows.length})</summary>
             <div class="hv-grid-2" style="gap:10px; margin-top:12px;">
               ${conceptRows.map(c => `
                 <div style="padding:10px; border:1px solid var(--border-subtle); border-radius:6px; background:var(--bg-canvas);">
@@ -901,7 +1286,7 @@ const HVDash = {
         ` : ''}
 
         <!-- Follow-Up Q&A -->
-        <section class="hv-report-section">
+        <section class="fv-section-card">
           <div class="hv-micro-label" style="margin-bottom:8px;">Follow-Up Questions About This Chart</div>
           <div id="rep-followup-msgs" style="display:flex; flex-direction:column; gap:8px; max-height:240px; overflow-y:auto; margin-bottom:10px;">
             ${existingFollowUps.length ? existingFollowUps.map(m => `
@@ -958,6 +1343,22 @@ const HVDash = {
         this.reanalyzeSavedReport(data.analysis_uuid, container, opts);
       });
     }
+
+    document.getElementById('copy-report-btn')?.addEventListener('click', async () => {
+      const summaryLines = [
+        `HARSHVIK GROUP — ${instLabel} (${tfLabel || ''}) [${marketLabel}]`,
+        `Bias: ${bias} | Trend: ${trend}`,
+        `Structure: ${rep.market_structure_summary || fallback}`,
+        hasLevels ? `Entry: ${rep.possible_entry || fallback} | SL: ${rep.stop_loss || fallback} | TP: ${rep.take_profit || fallback}` : '',
+        rep.conclusion ? `Conclusion: ${rep.conclusion}` : '',
+      ].filter(Boolean).join('\n');
+      try {
+        await navigator.clipboard.writeText(summaryLines);
+        HVApi.toast('Report summary copied to clipboard.', 'success');
+      } catch {
+        HVApi.toast('Clipboard permission unavailable in browser.', 'error');
+      }
+    });
 
     document.getElementById('dl-report-btn').addEventListener('click', () => {
       const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
@@ -2618,8 +3019,12 @@ const HVDash = {
     const u = this.state.user || {};
     const main = document.getElementById('dash-main');
     main.innerHTML = `
-      <h1 style="margin:0 0 8px; font-size:24px;">Support &amp; Help Center</h1>
-      <p style="color:var(--text-secondary); margin:0 0 18px;">Send a question to the HARSHVIK GROUP team or review platform guidelines.</p>
+      <div class="fv-page-head">
+        <div>
+          <h1 class="fv-page-title">Help &amp; Support</h1>
+          <p class="fv-page-sub">Send a question to the HARSHVIK GROUP team or review platform documentation.</p>
+        </div>
+      </div>
       <div class="hv-grid-2">
         <div class="hv-card">
           <h3 style="margin:0 0 12px;">Submit Support Request</h3>
@@ -2670,7 +3075,12 @@ const HVDash = {
     const u = this.state.user;
     const main = document.getElementById('dash-main');
     main.innerHTML = `
-      <h1 style="margin:0 0 16px; font-size:24px;">${isSettingsTab ? 'Workspace Settings' : 'Profile &amp; Preferences'}</h1>
+      <div class="fv-page-head">
+        <div>
+          <h1 class="fv-page-title">${isSettingsTab ? 'Account Settings' : 'Profile &amp; Preferences'}</h1>
+          <p class="fv-page-sub">Manage your display identity, preferred market presets, and alert delivery.</p>
+        </div>
+      </div>
       <div class="hv-card" style="max-width:600px;">
         <form id="prof-form" style="display:flex; flex-direction:column; gap:14px;">
           <div class="hv-field"><label class="hv-micro-label">Full Name</label><input id="pf-name" class="hv-input" value="${HVApi.escapeHtml(u.full_name)}" required /></div>

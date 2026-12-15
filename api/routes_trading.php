@@ -125,11 +125,51 @@ function handle_trading_routes(string $method, string $route): bool
         $mktCfg = hv_config()['market_data'] ?? [];
         $liveMarketConfigured = (($mktCfg['twelve_data_key'] ?? '') !== '');
 
+        $analysisDaily = Database::fetchAll(
+            'SELECT DATE(created_at) AS d, COUNT(*) AS cnt FROM ai_analyses WHERE user_id = ? AND created_at >= DATE_SUB(CURDATE(), INTERVAL 6 DAY) GROUP BY DATE(created_at)',
+            [$uid]
+        );
+        $tradeDaily = Database::fetchAll(
+            'SELECT DATE(traded_at) AS d, COUNT(*) AS cnt FROM trading_journals WHERE user_id = ? AND traded_at >= DATE_SUB(CURDATE(), INTERVAL 6 DAY) GROUP BY DATE(traded_at)',
+            [$uid]
+        );
+        $anMap = [];
+        foreach ($analysisDaily as $row) {
+            $anMap[(string)$row['d']] = (int)$row['cnt'];
+        }
+        $trMap = [];
+        foreach ($tradeDaily as $row) {
+            $trMap[(string)$row['d']] = (int)$row['cnt'];
+        }
+        $activitySeries = [];
+        for ($i = 6; $i >= 0; $i--) {
+            $dKey = gmdate('Y-m-d', strtotime("-{$i} days"));
+            $activitySeries[] = [
+                'date' => $dKey,
+                'label' => gmdate('D', strtotime($dKey)),
+                'analyses' => $anMap[$dKey] ?? 0,
+                'trades' => $trMap[$dKey] ?? 0,
+            ];
+        }
+
+        $watchlistQuotes = ['connected' => false, 'quotes' => []];
+        if ($liveMarketConfigured && count($watchlist) > 0) {
+            $syms = array_map(static fn($w) => (string)$w['instrument'], array_slice($watchlist, 0, 6));
+            $qRes = MarketDataService::getLiveQuotes($syms);
+            $watchlistQuotes = [
+                'connected' => !empty($qRes['connected']),
+                'quotes' => $qRes['quotes'] ?? [],
+            ];
+        }
+
         Response::success([
             'total_analyses' => $totalAnalyses,
             'recent_analyses' => $recentAnalyses,
+            'recent_trades' => $recentTrades,
             'recent_activity' => $activity,
+            'activity_series' => $activitySeries,
             'watchlist' => $watchlist,
+            'watchlist_quotes' => $watchlistQuotes,
             'journal_stats' => $journalStats,
             'unread_notifications' => $unreadNotifs,
             'academy_progress' => ['completed_lessons' => $academyCompleted, 'total_lessons' => 16],
@@ -786,7 +826,8 @@ function compute_journal_stats(int $userId): array
     $equity = 0.0;
     $byStrategy = [];
 
-    foreach ($rows as $r) {
+    $equitySeries = [['trade' => 0, 'equity' => 0.0, 'date' => 'Start']];
+    foreach ($rows as $idx => $r) {
         if ($r['result'] === 'WIN') {
             $wins++;
         } elseif ($r['result'] === 'LOSS') {
@@ -801,6 +842,11 @@ function compute_journal_stats(int $userId): array
         $pnl = (float)($r['pnl_amount'] ?? 0);
         $netPnl += $pnl;
         $equity += $pnl;
+        $equitySeries[] = [
+            'trade' => $idx + 1,
+            'equity' => round($equity, 2),
+            'date' => substr((string)($r['traded_at'] ?? ''), 0, 10),
+        ];
         if ($equity > $peak) {
             $peak = $equity;
         }
@@ -846,6 +892,8 @@ function compute_journal_stats(int $userId): array
         'total_trades' => $total,
         'winning_trades' => $wins,
         'losing_trades' => $losses,
+        'breakeven_trades' => $breakeven,
+        'open_trades' => max(0, $total - $closed),
         'win_rate' => $closed > 0 ? round(($wins / $closed) * 100, 2) : 0.0,
         'avg_rr' => $rrCount > 0 ? round($sumRr / $rrCount, 2) : 0.0,
         'gross_profit' => round($grossProfit, 2),
@@ -853,6 +901,7 @@ function compute_journal_stats(int $userId): array
         'profit_factor' => $profitFactor,
         'net_pnl' => round($netPnl, 2),
         'max_drawdown' => round($maxDd, 2),
+        'equity_series' => $equitySeries,
         'strategy_breakdown' => $byStrategy,
         'monthly_breakdown' => $byMonth,
     ];

@@ -4,190 +4,203 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Workspace — HARSHVIK GROUP</title>
-  <link rel="icon" type="image/svg+xml" href="/assets/images/favicon.svg?v=20261215e" />
-  <link rel="stylesheet" href="/assets/css/theme.css?v=20261215e" />
+  <link rel="icon" type="image/svg+xml" href="/assets/images/favicon.svg?v=20261215i" />
+  <link rel="stylesheet" href="/assets/css/theme.css?v=20261215i" />
+  <link rel="stylesheet" href="/assets/css/dashboard.css?v=20261215i" />
 </head>
-<body>
-  <header class="hv-topbar">
-    <div class="hv-flex-center">
-      <button type="button" class="btn btn-secondary btn-sm hv-mobile-toggle" aria-label="Toggle Menu" onclick="HVDash.toggleSidebar()">☰</button>
-      <a href="/index.html" class="hv-brand" aria-label="HARSHVIK GROUP Home">
-        <span class="hv-brand-mark">
-          <svg width="16" height="16" viewBox="0 0 64 64" fill="none" aria-hidden="true">
-            <path d="M10 47V17M10 32H28M28 17V47" stroke="currentColor" stroke-width="5.2" stroke-linecap="square" stroke-linejoin="miter"/>
-            <path d="M54 24V17H36V47H54V32" stroke="currentColor" stroke-width="5.2" stroke-linecap="square" stroke-linejoin="miter"/>
-            <path d="M44 32H54" stroke="#22C55E" stroke-width="5.2" stroke-linecap="square"/>
-          </svg>
-        </span>
-        <span>HARSHVIK GROUP</span>
-      </a>
-      <div id="dash-header-crumb" class="hv-header-breadcrumb" aria-live="polite">
-        <span>Workspace</span><span>/</span><strong>Dashboard Overview</strong>
-      </div>
-    </div>
+<body class="hv-dash-body">
+  <div id="dash-sidebar-backdrop" class="hv-sidebar-backdrop" style="top:0;" onclick="HVDash.toggleSidebar(false)"></div>
 
-    <div class="hv-topbar-actions">
-      <button type="button" class="btn btn-primary btn-sm hv-hide-mobile" onclick="HVDash.go('analyzer')">Analyze Chart</button>
-      <div class="hv-dropdown-wrap">
-        <button type="button" id="user-avatar-btn" class="hv-avatar-btn" aria-label="Account Menu" aria-haspopup="true" onclick="document.getElementById('user-dropdown').classList.toggle('open')">
-          <span id="user-initials" aria-hidden="true">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+  <div class="fv-shell">
+    <!-- A. LEFT SIDEBAR (Fixed FinTech Rail with Collapsible Desktop Support & Mobile Drawer) -->
+    <aside id="dash-sidebar" class="fv-sidebar hv-sidebar" aria-label="Dashboard Navigation">
+      <div class="fv-sidebar-top">
+        <a href="/index.html" class="hv-brand" aria-label="HARSHVIK GROUP Home">
+          <span class="hv-brand-mark">
+            <svg width="15" height="15" viewBox="0 0 64 64" fill="none" aria-hidden="true">
+              <path d="M10 47V17M10 32H28M28 17V47" stroke="currentColor" stroke-width="5.2" stroke-linecap="square" stroke-linejoin="miter"/>
+              <path d="M54 24V17H36V47H54V32" stroke="currentColor" stroke-width="5.2" stroke-linecap="square" stroke-linejoin="miter"/>
+              <path d="M44 32H54" stroke="#22C55E" stroke-width="5.2" stroke-linecap="square"/>
+            </svg>
           </span>
+          <span class="hv-brand-wordmark">HARSHVIK GROUP</span>
+        </a>
+        <button type="button" id="sidebar-collapse-btn" class="fv-collapse-btn" title="Toggle Sidebar" aria-label="Collapse or expand sidebar" onclick="HVDash.toggleDesktopCollapse()">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/><path d="m16 15-3-3 3-3"/></svg>
         </button>
-        <div id="user-dropdown" class="hv-dropdown-menu">
-          <div style="padding:8px 10px; border-bottom:1px solid var(--border-subtle); margin-bottom:4px;">
-            <div id="dd-user-name" style="font-weight:600; font-size:13px;">Loading...</div>
-            <div id="dd-user-role" class="hv-micro-label">Member</div>
-          </div>
-          <button type="button" class="hv-dropdown-item" onclick="HVDash.go('profile'); document.getElementById('user-dropdown').classList.remove('open')">Profile</button>
-          <button type="button" class="hv-dropdown-item" onclick="HVDash.go('settings'); document.getElementById('user-dropdown').classList.remove('open')">Settings</button>
-          <button type="button" class="hv-dropdown-item" onclick="HVDash.go('security'); document.getElementById('user-dropdown').classList.remove('open')">Security</button>
-          <a id="admin-link-item" href="/admin/" class="hv-dropdown-item" style="display:none; color:var(--bullish);">Admin Control Center</a>
-          <button type="button" class="hv-dropdown-item" style="color:var(--bearish);" onclick="HVDash.logout()">Log Out</button>
-        </div>
-      </div>
-    </div>
-  </header>
-
-  <div id="dash-sidebar-backdrop" class="hv-sidebar-backdrop" onclick="HVDash.toggleSidebar(false)"></div>
-
-  <div class="hv-shell">
-    <aside id="dash-sidebar" class="hv-sidebar" aria-label="Dashboard Navigation">
-      <div class="hv-sidebar-brand">
-        <span class="hv-brand-mark" style="width:24px; height:24px;">
-          <svg width="14" height="14" viewBox="0 0 64 64" fill="none" aria-hidden="true">
-            <path d="M10 47V17M10 32H28M28 17V47" stroke="currentColor" stroke-width="5.2" stroke-linecap="square" stroke-linejoin="miter"/>
-            <path d="M54 24V17H36V47H54V32" stroke="currentColor" stroke-width="5.2" stroke-linecap="square" stroke-linejoin="miter"/>
-            <path d="M44 32H54" stroke="#22C55E" stroke-width="5.2" stroke-linecap="square"/>
-          </svg>
-        </span>
-        <span>HARSHVIK GROUP</span>
       </div>
 
-      <!-- 1. WORKSPACE -->
-      <div class="hv-sidebar-group">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>
-        <span>Workspace</span>
-      </div>
-      <button type="button" class="hv-sidebar-item active" data-view="overview" onclick="HVDash.go('overview')">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 13h8V3H3v10z"/><path d="M13 21h8V11h-8v10z"/><path d="M13 3v6h8V3h-8z"/><path d="M3 21h8v-6H3v6z"/></svg>
-        <span>Dashboard Overview</span>
-      </button>
-      <button type="button" class="hv-sidebar-item" data-view="analyzer" onclick="HVDash.go('analyzer')">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3v18h18"/><path d="m7 14 4-4 4 3 5-6"/></svg>
-        <span>AI Chart Analyzer</span>
-      </button>
-      <button type="button" class="hv-sidebar-item" data-view="mtf" onclick="HVDash.go('mtf')">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="6" rx="1"/><rect x="3" y="14" width="18" height="6" rx="1"/></svg>
-        <span>Multi-Timeframe Analysis</span>
-      </button>
-      <button type="button" class="hv-sidebar-item" data-view="assistant" onclick="HVDash.go('assistant')">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
-        <span>AI Trading Assistant</span>
-      </button>
-      <button type="button" class="hv-sidebar-item" data-view="signals" onclick="HVDash.go('signals')">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12h4l3-7 4 14 3-7h6"/></svg>
-        <span>Trading Signals</span>
-      </button>
+      <nav class="fv-sidebar-scroll">
+        <!-- 1. WORKSPACE -->
+        <div class="hv-sidebar-group"><span>Workspace</span></div>
+        <button type="button" class="hv-sidebar-item active" data-view="overview" title="Dashboard Overview" onclick="HVDash.go('overview')">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="7" height="9" x="3" y="3" rx="1"/><rect width="7" height="5" x="14" y="3" rx="1"/><rect width="7" height="9" x="14" y="12" rx="1"/><rect width="7" height="5" x="3" y="16" rx="1"/></svg>
+          <span>Dashboard Overview</span>
+        </button>
+        <button type="button" class="hv-sidebar-item" data-view="analyzer" title="AI Chart Analyzer" onclick="HVDash.go('analyzer')">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3v18h18"/><path d="m19 9-5 5-4-4-3 3"/></svg>
+          <span>AI Chart Analyzer</span>
+        </button>
+        <button type="button" class="hv-sidebar-item" data-view="mtf" title="Multi-Timeframe Analysis" onclick="HVDash.go('mtf')">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z"/><path d="m22 17.65-9.17 4.16a2 2 0 0 1-1.66 0L2 17.65"/><path d="m22 12.65-9.17 4.16a2 2 0 0 1-1.66 0L2 12.65"/></svg>
+          <span>Multi-Timeframe Analysis</span>
+        </button>
+        <button type="button" class="hv-sidebar-item" data-view="assistant" title="AI Trading Assistant" onclick="HVDash.go('assistant')">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/></svg>
+          <span>AI Trading Assistant</span>
+        </button>
+        <button type="button" class="hv-sidebar-item" data-view="signals" title="Trading Signals" onclick="HVDash.go('signals')">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>
+          <span>Trading Signals</span>
+        </button>
 
-      <!-- 2. MARKETS & TOOLS -->
-      <div class="hv-sidebar-group">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/></svg>
-        <span>Markets &amp; Tools</span>
-      </div>
-      <button type="button" class="hv-sidebar-item" data-view="scanner" onclick="HVDash.go('scanner')">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>
-        <span>Market Scanner</span>
-      </button>
-      <button type="button" class="hv-sidebar-item" data-view="watchlist" onclick="HVDash.go('watchlist')">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
-        <span>Market Watchlist</span>
-      </button>
-      <button type="button" class="hv-sidebar-item" data-view="tools" onclick="HVDash.go('tools')">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="2" width="16" height="20" rx="2"/><path d="M8 6h8"/><path d="M8 10h8"/><path d="M8 14h2"/><path d="M14 14h2"/><path d="M8 18h2"/><path d="M14 18h2"/></svg>
-        <span>Trading Tools</span>
-      </button>
-      <button type="button" class="hv-sidebar-item" data-view="calendar" onclick="HVDash.go('calendar')">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4"/><path d="M8 2v4"/><path d="M3 10h18"/></svg>
-        <span>Economic Calendar</span>
-      </button>
+        <!-- 2. MARKETS & TOOLS -->
+        <div class="hv-sidebar-group"><span>Markets &amp; Tools</span></div>
+        <button type="button" class="hv-sidebar-item" data-view="scanner" title="Market Scanner" onclick="HVDash.go('scanner')">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+          <span>Market Scanner</span>
+        </button>
+        <button type="button" class="hv-sidebar-item" data-view="watchlist" title="Market Watchlist" onclick="HVDash.go('watchlist')">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
+          <span>Market Watchlist</span>
+        </button>
+        <button type="button" class="hv-sidebar-item" data-view="tools" title="Trading Tools" onclick="HVDash.go('tools')">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="16" height="20" x="4" y="2" rx="2"/><line x1="8" x2="16" y1="6" y2="6"/><line x1="16" x2="16" y1="14" y2="18"/><path d="M16 10h.01"/><path d="M12 10h.01"/><path d="M8 10h.01"/><path d="M12 14h.01"/><path d="M8 14h.01"/><path d="M12 18h.01"/><path d="M8 18h.01"/></svg>
+          <span>Trading Tools</span>
+        </button>
+        <button type="button" class="hv-sidebar-item" data-view="calendar" title="Economic Calendar" onclick="HVDash.go('calendar')">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2v4"/><path d="M16 2v4"/><rect width="18" height="18" x="3" y="4" rx="2"/><path d="M3 10h18"/></svg>
+          <span>Economic Calendar</span>
+        </button>
 
-      <!-- 3. TRADING MANAGEMENT -->
-      <div class="hv-sidebar-group">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
-        <span>Trading Management</span>
-      </div>
-      <button type="button" class="hv-sidebar-item" data-view="journal" onclick="HVDash.go('journal')">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
-        <span>Trading Journal</span>
-      </button>
-      <button type="button" class="hv-sidebar-item" data-view="portfolio" onclick="HVDash.go('portfolio')">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12c0 4.97-4.03 9-9 9s-9-4.03-9-9 4.03-9 9-9"/><path d="M21 3v9h-9"/></svg>
-        <span>Portfolio Tracker</span>
-      </button>
-      <button type="button" class="hv-sidebar-item" data-view="backtesting" onclick="HVDash.go('backtesting')">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
-        <span>Strategy Backtesting</span>
-      </button>
-      <button type="button" class="hv-sidebar-item" data-view="history" onclick="HVDash.go('history')">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/></svg>
-        <span>Analysis History</span>
-      </button>
-      <button type="button" class="hv-sidebar-item" data-view="bookmarks" onclick="HVDash.go('bookmarks')">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m19 21-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>
-        <span>Bookmarked Reports</span>
-      </button>
+        <!-- 3. TRADING MANAGEMENT -->
+        <div class="hv-sidebar-group"><span>Trading Management</span></div>
+        <button type="button" class="hv-sidebar-item" data-view="journal" title="Trading Journal" onclick="HVDash.go('journal')">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/></svg>
+          <span>Trading Journal</span>
+        </button>
+        <button type="button" class="hv-sidebar-item" data-view="portfolio" title="Portfolio Tracker" onclick="HVDash.go('portfolio')">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21.21 15.89A10 10 0 1 1 8 2.83"/><path d="M22 12A10 10 0 0 0 12 2v10z"/></svg>
+          <span>Portfolio Tracker</span>
+        </button>
+        <button type="button" class="hv-sidebar-item" data-view="backtesting" title="Strategy Backtesting" onclick="HVDash.go('backtesting')">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3v18h18"/><rect width="4" height="7" x="7" y="10" rx="1"/><rect width="4" height="12" x="15" y="5" rx="1"/></svg>
+          <span>Strategy Backtesting</span>
+        </button>
+        <button type="button" class="hv-sidebar-item" data-view="history" title="Analysis History" onclick="HVDash.go('history')">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/></svg>
+          <span>Analysis History</span>
+        </button>
+        <button type="button" class="hv-sidebar-item" data-view="bookmarks" title="Bookmarked Reports" onclick="HVDash.go('bookmarks')">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z"/></svg>
+          <span>Bookmarked Reports</span>
+        </button>
 
-      <!-- 4. LEARNING -->
-      <div class="hv-sidebar-group">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 10v6M2 10l10-5 10 5-10 5z"/><path d="M6 12v5c3 3 9 3 12 0v-5"/></svg>
-        <span>Learning</span>
-      </div>
-      <button type="button" class="hv-sidebar-item" data-view="academy" onclick="HVDash.go('academy')">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>
-        <span>Trading Academy</span>
-      </button>
-      <button type="button" class="hv-sidebar-item" data-view="progress" onclick="HVDash.go('progress')">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>
-        <span>Learning Progress</span>
-      </button>
+        <!-- 4. LEARNING -->
+        <div class="hv-sidebar-group"><span>Learning</span></div>
+        <button type="button" class="hv-sidebar-item" data-view="academy" title="Trading Academy" onclick="HVDash.go('academy')">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 10v6M2 10l10-5 10 5-10 5z"/><path d="M6 12v5c3 3 9 3 12 0v-5"/></svg>
+          <span>Trading Academy</span>
+        </button>
+        <button type="button" class="hv-sidebar-item" data-view="progress" title="Learning Progress" onclick="HVDash.go('progress')">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>
+          <span>Learning Progress</span>
+        </button>
 
-      <!-- 5. ACCOUNT -->
-      <div class="hv-sidebar-group">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
-        <span>Account</span>
-      </div>
-      <button type="button" class="hv-sidebar-item" data-view="profile" onclick="HVDash.go('profile')">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
-        <span>Profile</span>
-      </button>
-      <button type="button" class="hv-sidebar-item" data-view="settings" onclick="HVDash.go('settings')">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
-        <span>Settings</span>
-      </button>
-      <button type="button" class="hv-sidebar-item" data-view="notifications" onclick="HVDash.go('notifications')">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><path d="m22 6-10 7L2 6"/></svg>
-        <span>Notifications</span>
-        <span id="notif-badge" class="hv-badge" style="margin-left:auto; display:none;">0</span>
-      </button>
-      <button type="button" class="hv-sidebar-item" data-view="security" onclick="HVDash.go('security')">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
-        <span>Security</span>
-      </button>
-      <button type="button" class="hv-sidebar-item" data-view="support" onclick="HVDash.go('support')">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
-        <span>Support / Help</span>
-      </button>
+        <!-- 5. ACCOUNT -->
+        <div class="hv-sidebar-group"><span>Account</span></div>
+        <button type="button" class="hv-sidebar-item" data-view="profile" title="Profile" onclick="HVDash.go('profile')">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+          <span>Profile</span>
+        </button>
+        <button type="button" class="hv-sidebar-item" data-view="settings" title="Account Settings" onclick="HVDash.go('settings')">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg>
+          <span>Account Settings</span>
+        </button>
+        <button type="button" class="hv-sidebar-item" data-view="security" title="Security" onclick="HVDash.go('security')">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+          <span>Security</span>
+        </button>
+        <button type="button" class="hv-sidebar-item" data-view="support" title="Help & Support" onclick="HVDash.go('support')">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" x2="12.01" y1="17" y2="17"/></svg>
+          <span>Help &amp; Support</span>
+        </button>
+      </nav>
     </aside>
 
-    <main id="dash-main" class="hv-main">
-      <div class="hv-card"><div class="hv-micro-label">Initializing HARSHVIK GROUP Workspace...</div></div>
-    </main>
+    <!-- MAIN COLUMN: B. TOP HEADER + C. MAIN CONTENT -->
+    <div class="fv-workspace-col">
+      <header class="fv-topbar">
+        <div class="fv-topbar-left">
+          <button type="button" class="btn btn-secondary btn-sm hv-mobile-toggle" aria-label="Open navigation menu" onclick="HVDash.toggleSidebar()">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="4" x2="20" y1="12" y2="12"/><line x1="4" x2="20" y1="6" y2="6"/><line x1="4" x2="20" y1="18" y2="18"/></svg>
+          </button>
+          <div id="dash-header-crumb" class="fv-breadcrumb" aria-live="polite">
+            <span>Workspace</span><span>/</span><strong>Dashboard Overview</strong>
+          </div>
+        </div>
+
+        <div class="fv-topbar-right">
+          <div class="fv-search-wrap" id="global-search-wrap">
+            <div class="fv-search-input-box">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="color:var(--text-muted); flex-shrink:0;"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+              <input id="global-search-input" type="search" placeholder="Search workspace, tools, history..." autocomplete="off" aria-label="Global workspace search" />
+              <span class="fv-search-kbd">Ctrl K</span>
+            </div>
+            <div id="global-search-results" class="fv-search-results" role="listbox" aria-label="Search suggestions"></div>
+          </div>
+
+          <div class="hv-dropdown-wrap" id="notif-wrap">
+            <button type="button" id="notif-bell-btn" class="fv-icon-btn" aria-label="Notifications" aria-haspopup="true">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
+              <span id="notif-badge" class="fv-notif-dot">0</span>
+            </button>
+            <div id="notif-popover" class="fv-popover">
+              <div class="hv-flex-between" style="padding:4px 4px 8px; border-bottom:1px solid var(--border-subtle); margin-bottom:6px;">
+                <strong style="font-size:12.5px;">Notifications</strong>
+                <button type="button" class="btn btn-ghost btn-sm" style="padding:2px 6px; font-size:11.5px;" onclick="HVDash.go('notifications'); document.getElementById('notif-popover').classList.remove('open')">View All</button>
+              </div>
+              <div id="notif-popover-list" style="max-height:240px; overflow-y:auto; font-size:12px; color:var(--text-secondary);">Loading notifications...</div>
+            </div>
+          </div>
+
+          <button type="button" id="dash-theme-toggle" class="fv-icon-btn" title="Switch dark/light workspace theme" aria-label="Switch workspace theme" onclick="HVDash.toggleTheme()">
+            <svg id="theme-icon-sun" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg>
+          </button>
+
+          <div class="hv-dropdown-wrap" id="profile-wrap">
+            <button type="button" id="user-avatar-btn" class="hv-avatar-btn" aria-label="Account Menu" aria-haspopup="true" onclick="document.getElementById('user-dropdown').classList.toggle('open'); document.getElementById('notif-popover').classList.remove('open')">
+              <span id="user-initials" aria-hidden="true">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+              </span>
+            </button>
+            <div id="user-dropdown" class="hv-dropdown-menu">
+              <div style="padding:8px 10px; border-bottom:1px solid var(--border-subtle); margin-bottom:4px;">
+                <div id="dd-user-name" style="font-weight:600; font-size:13px;">Loading...</div>
+                <div id="dd-user-role" class="hv-micro-label">Trader Account</div>
+              </div>
+              <button type="button" class="hv-dropdown-item" onclick="HVDash.go('profile'); document.getElementById('user-dropdown').classList.remove('open')">Profile</button>
+              <button type="button" class="hv-dropdown-item" onclick="HVDash.go('settings'); document.getElementById('user-dropdown').classList.remove('open')">Account Settings</button>
+              <button type="button" class="hv-dropdown-item" onclick="HVDash.go('security'); document.getElementById('user-dropdown').classList.remove('open')">Security</button>
+              <a id="admin-link-item" href="/admin/" class="hv-dropdown-item" style="display:none; color:var(--bullish);">Admin Control Center</a>
+              <button type="button" class="hv-dropdown-item" style="color:var(--bearish);" onclick="HVDash.logout()">Log Out</button>
+            </div>
+          </div>
+        </div>
+      </header>
+
+      <main id="dash-main" class="hv-main">
+        <div class="fv-section-card">
+          <div class="fv-skeleton" style="height:22px; width:240px; margin-bottom:12px;"></div>
+          <div class="fv-skeleton" style="height:14px; width:420px; max-width:100%;"></div>
+        </div>
+      </main>
+    </div>
   </div>
 
-  <script src="/assets/js/api.js?v=20261215e"></script>
-  <script src="/assets/js/calculators.js?v=20261215h"></script>
-  <script src="/assets/js/annotator.js?v=20261215e"></script>
-  <script src="/assets/js/dashboard.js?v=20261215h"></script>
+  <script src="/assets/js/api.js?v=20261215i"></script>
+  <script src="/assets/js/calculators.js?v=20261215i"></script>
+  <script src="/assets/js/annotator.js?v=20261215i"></script>
+  <script src="/assets/js/dashboard.js?v=20261215i"></script>
 </body>
 </html>

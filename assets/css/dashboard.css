@@ -1,0 +1,848 @@
+/**
+ * HARSHVIK GROUP — Authenticated FinTech SaaS Dashboard Design System
+ * Layered obsidian-navy surfaces, restrained emerald accent, hairline borders,
+ * tabular numbers, collapsible desktop sidebar, and crisp responsive breakpoints.
+ */
+
+:root {
+  --bg-canvas: #070a10;
+  --bg-sidebar: #0b0f18;
+  --bg-surface: #0f1522;
+  --bg-elevated: #141c2c;
+  --bg-hover: #1a2438;
+  --bg-pill: #131a29;
+
+  --border-subtle: rgba(148, 163, 184, 0.12);
+  --border-strong: rgba(148, 163, 184, 0.24);
+  --border-focus: rgba(16, 185, 129, 0.55);
+
+  --text-primary: #f1f5f9;
+  --text-secondary: #94a3b8;
+  --text-muted: #64748b;
+
+  --accent: #10b981;
+  --accent-hover: #059669;
+  --accent-dim: rgba(16, 185, 129, 0.12);
+  --accent-border: rgba(16, 185, 129, 0.34);
+
+  --btn-white-bg: #10b981;
+  --btn-white-text: #04120c;
+  --btn-white-hover: #34d399;
+
+  --bullish: #10b981;
+  --bullish-dim: rgba(16, 185, 129, 0.13);
+  --bearish: #ef4444;
+  --bearish-dim: rgba(239, 68, 68, 0.12);
+  --warning: #f59e0b;
+  --warning-dim: rgba(245, 158, 11, 0.13);
+  --info: #38bdf8;
+  --info-dim: rgba(56, 189, 248, 0.12);
+
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 12px;
+  --radius-pill: 9999px;
+
+  --shadow-card: 0 1px 2px rgba(2, 6, 23, 0.45), 0 8px 24px rgba(2, 6, 23, 0.28);
+  --shadow-dropdown: 0 18px 42px rgba(2, 6, 23, 0.72);
+}
+
+body.hv-dash-light {
+  --bg-canvas: #f4f7fb;
+  --bg-sidebar: #ffffff;
+  --bg-surface: #ffffff;
+  --bg-elevated: #f1f5f9;
+  --bg-hover: #e2e8f0;
+  --bg-pill: #eef2f7;
+
+  --border-subtle: rgba(15, 23, 42, 0.09);
+  --border-strong: rgba(15, 23, 42, 0.18);
+  --border-focus: rgba(16, 185, 129, 0.6);
+
+  --text-primary: #0f172a;
+  --text-secondary: #475569;
+  --text-muted: #64748b;
+
+  --btn-white-bg: #0f172a;
+  --btn-white-text: #ffffff;
+  --btn-white-hover: #1e293b;
+
+  --shadow-card: 0 1px 2px rgba(15, 23, 42, 0.04), 0 6px 18px rgba(15, 23, 42, 0.05);
+  --shadow-dropdown: 0 14px 34px rgba(15, 23, 42, 0.14);
+}
+
+body.hv-dash-body {
+  background: var(--bg-canvas);
+  color: var(--text-primary);
+  min-height: 100vh;
+}
+
+/* --- Workspace App Shell --- */
+.fv-shell {
+  display: grid;
+  grid-template-columns: 248px minmax(0, 1fr);
+  min-height: 100vh;
+  transition: grid-template-columns 0.18s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+body.hv-sidebar-collapsed .fv-shell {
+  grid-template-columns: 68px minmax(0, 1fr);
+}
+
+/* --- Refined Sidebar --- */
+.fv-sidebar {
+  background: var(--bg-sidebar);
+  border-right: 1px solid var(--border-subtle);
+  display: flex;
+  flex-direction: column;
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  overflow: hidden;
+  z-index: 80;
+}
+
+.fv-sidebar-top {
+  height: 58px;
+  min-height: 58px;
+  padding: 0 14px;
+  border-bottom: 1px solid var(--border-subtle);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.fv-sidebar-top .hv-brand {
+  font-size: 14px;
+  letter-spacing: -0.02em;
+  gap: 9px;
+}
+
+.fv-sidebar-top .hv-brand-mark {
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  background: linear-gradient(145deg, #131c2e, #0c121f);
+  border: 1px solid var(--border-strong);
+  color: #f8fafc;
+}
+
+body.hv-dash-light .fv-sidebar-top .hv-brand-mark {
+  background: #0f172a;
+  color: #ffffff;
+}
+
+.fv-collapse-btn {
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  border: 1px solid var(--border-subtle);
+  background: transparent;
+  color: var(--text-muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s, border-color 0.15s;
+  flex-shrink: 0;
+}
+
+.fv-collapse-btn:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+  border-color: var(--border-strong);
+}
+
+.fv-sidebar-scroll {
+  flex: 1;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 12px 10px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.fv-sidebar .hv-sidebar-group {
+  margin: 14px 8px 5px;
+  padding: 10px 4px 2px;
+  border-top: 1px solid var(--border-subtle);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.fv-sidebar .hv-sidebar-group:first-child {
+  margin-top: 2px;
+  padding-top: 2px;
+  border-top: none;
+}
+
+.fv-sidebar .hv-sidebar-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 7px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-secondary);
+  border: 1px solid transparent;
+  border-left: 2.5px solid transparent;
+  background: transparent;
+  cursor: pointer;
+  width: 100%;
+  text-align: left;
+  transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+}
+
+.fv-sidebar .hv-sidebar-item svg {
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+  opacity: 0.78;
+}
+
+.fv-sidebar .hv-sidebar-item:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.fv-sidebar .hv-sidebar-item:hover svg {
+  color: var(--accent);
+  opacity: 1;
+}
+
+.fv-sidebar .hv-sidebar-item.active {
+  background: var(--accent-dim);
+  color: var(--text-primary);
+  font-weight: 600;
+  border-color: var(--accent-border);
+  border-left-color: var(--accent);
+}
+
+.fv-sidebar .hv-sidebar-item.active svg {
+  color: var(--accent);
+  opacity: 1;
+}
+
+/* Collapsed Desktop Rail State */
+body.hv-sidebar-collapsed .fv-sidebar-top {
+  justify-content: center;
+  padding: 0 8px;
+}
+
+body.hv-sidebar-collapsed .fv-sidebar-top .hv-brand-wordmark,
+body.hv-sidebar-collapsed .fv-sidebar .hv-sidebar-group,
+body.hv-sidebar-collapsed .fv-sidebar .hv-sidebar-item span:not(.hv-badge),
+body.hv-sidebar-collapsed .fv-sidebar .hv-badge {
+  display: none;
+}
+
+body.hv-sidebar-collapsed .fv-sidebar-top .hv-brand {
+  display: none;
+}
+
+body.hv-sidebar-collapsed .fv-sidebar .hv-sidebar-item {
+  justify-content: center;
+  padding: 10px;
+  border-left-width: 1px;
+}
+
+/* --- Main Workspace Column (Topbar + Main Canvas) --- */
+.fv-workspace-col {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 100vh;
+}
+
+.fv-topbar {
+  position: sticky;
+  top: 0;
+  z-index: 60;
+  height: 58px;
+  background: rgba(7, 10, 16, 0.85);
+  backdrop-filter: blur(12px);
+  border-bottom: 1px solid var(--border-subtle);
+  padding: 0 24px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+body.hv-dash-light .fv-topbar {
+  background: rgba(255, 255, 255, 0.9);
+}
+
+.fv-topbar-left {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.fv-breadcrumb {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.fv-breadcrumb strong {
+  color: var(--text-primary);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.fv-topbar-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+/* --- Global Search Bar --- */
+.fv-search-wrap {
+  position: relative;
+  width: 260px;
+}
+
+.fv-search-input-box {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: 7px;
+  padding: 0 10px;
+  height: 34px;
+  transition: border-color 0.15s, background 0.15s;
+}
+
+.fv-search-input-box:focus-within {
+  border-color: var(--border-focus);
+  background: var(--bg-elevated);
+}
+
+.fv-search-input-box input {
+  border: none;
+  background: transparent;
+  color: var(--text-primary);
+  font-size: 12.5px;
+  width: 100%;
+  outline: none;
+  font-family: inherit;
+}
+
+.fv-search-kbd {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--text-muted);
+  border: 1px solid var(--border-strong);
+  border-radius: 4px;
+  padding: 1px 5px;
+  flex-shrink: 0;
+}
+
+.fv-search-results {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  right: 0;
+  min-width: 300px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-dropdown);
+  padding: 6px;
+  z-index: 110;
+  display: none;
+  max-height: 360px;
+  overflow-y: auto;
+}
+
+.fv-search-results.open {
+  display: block;
+}
+
+.fv-search-hit {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 10px;
+  border-radius: 6px;
+  border: none;
+  background: transparent;
+  color: var(--text-primary);
+  font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.fv-search-hit:hover {
+  background: var(--bg-hover);
+}
+
+/* --- Header Icon Controls & Popovers --- */
+.fv-icon-btn {
+  position: relative;
+  width: 34px;
+  height: 34px;
+  border-radius: 7px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s, border-color 0.15s;
+}
+
+.fv-icon-btn:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+  border-color: var(--border-strong);
+}
+
+.fv-notif-dot {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  min-width: 14px;
+  height: 14px;
+  padding: 0 3px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: #03150e;
+  font-size: 9.5px;
+  font-weight: 700;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+}
+
+.fv-popover {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 8px);
+  width: 310px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-dropdown);
+  padding: 10px;
+  z-index: 110;
+  display: none;
+}
+
+.fv-popover.open {
+  display: block;
+}
+
+.hv-main {
+  padding: 24px 28px 64px;
+  max-width: 1440px;
+  width: 100%;
+  margin: 0 auto;
+}
+
+/* --- FinTech Workspace Typography & Page Header --- */
+.fv-page-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  margin-bottom: 20px;
+}
+
+.fv-page-title {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  color: var(--text-primary);
+}
+
+.fv-page-sub {
+  margin: 4px 0 0;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+/* --- FinTech KPI Metric Cards --- */
+.fv-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 20px;
+}
+
+.fv-kpi-card {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  padding: 15px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  cursor: pointer;
+  transition: border-color 0.16s ease, transform 0.16s ease, background 0.16s ease;
+}
+
+.fv-kpi-card:hover {
+  border-color: var(--border-strong);
+  background: var(--bg-elevated);
+  transform: translateY(-1px);
+}
+
+.fv-kpi-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.fv-kpi-icon {
+  width: 26px;
+  height: 26px;
+  border-radius: 6px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-secondary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.fv-kpi-card:hover .fv-kpi-icon {
+  color: var(--accent);
+  border-color: var(--accent-border);
+}
+
+.fv-kpi-val {
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-primary);
+  line-height: 1.15;
+}
+
+.fv-kpi-foot {
+  font-size: 11.5px;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* --- Quick Actions Strip --- */
+.fv-quick-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 20px;
+}
+
+.fv-quick-btn {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 11px 13px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  font-family: inherit;
+  cursor: pointer;
+  text-align: left;
+  transition: border-color 0.15s, background 0.15s, transform 0.15s;
+}
+
+.fv-quick-btn:hover {
+  border-color: var(--accent-border);
+  background: var(--bg-elevated);
+  transform: translateY(-1px);
+}
+
+.fv-quick-btn-icon {
+  width: 30px;
+  height: 30px;
+  border-radius: 7px;
+  background: var(--accent-dim);
+  color: var(--accent);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+/* --- Chart & Card Enhancements --- */
+.fv-section-card {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  padding: 18px 20px;
+  box-shadow: var(--shadow-card);
+}
+
+.fv-card-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+  padding-bottom: 11px;
+  border-bottom: 1px solid var(--border-subtle);
+  flex-wrap: wrap;
+}
+
+.fv-card-title {
+  margin: 0;
+  font-size: 14.5px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--text-primary);
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.fv-empty-state {
+  padding: 24px 16px;
+  text-align: center;
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: rgba(2, 6, 23, 0.25);
+  color: var(--text-muted);
+  font-size: 13px;
+}
+
+body.hv-dash-light .fv-empty-state {
+  background: var(--bg-elevated);
+}
+
+/* --- Stepped AI Analysis Progress Indicator --- */
+.fv-step-loader {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 14px;
+}
+
+.fv-step-pill {
+  padding: 9px 12px;
+  border-radius: 7px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-canvas);
+  font-size: 12px;
+  color: var(--text-muted);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  transition: border-color 0.2s, color 0.2s, background 0.2s;
+}
+
+.fv-step-pill.active {
+  border-color: var(--accent-border);
+  background: var(--accent-dim);
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.fv-step-pill.done {
+  border-color: rgba(16, 185, 129, 0.45);
+  color: var(--accent);
+}
+
+/* --- Skeleton Loading State --- */
+@keyframes fvShimmer {
+  0% { opacity: 0.45; }
+  50% { opacity: 0.85; }
+  100% { opacity: 0.45; }
+}
+
+.fv-skeleton {
+  background: var(--bg-elevated);
+  border-radius: 6px;
+  animation: fvShimmer 1.3s ease-in-out infinite;
+}
+
+/* --- Unified Authenticated FinTech Component Tokens --- */
+body.hv-dash-body #dash-main h1 {
+  font-size: 22px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  color: var(--text-primary);
+}
+
+body.hv-dash-body #dash-main h3 {
+  font-size: 14.5px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--text-primary);
+}
+
+body.hv-dash-body .hv-card {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-card);
+  padding: 18px 20px;
+}
+
+body.hv-dash-body .hv-card.hv-card-compact {
+  padding: 14px 16px;
+}
+
+body.hv-dash-body .hv-table-wrap {
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+  border-radius: var(--radius-md);
+}
+
+body.hv-dash-body .hv-table th {
+  background: rgba(148, 163, 184, 0.04);
+  font-size: 10.5px;
+  letter-spacing: 0.06em;
+  padding: 10px 14px;
+}
+
+body.hv-dash-body .hv-table td {
+  padding: 11px 14px;
+  font-size: 13px;
+}
+
+body.hv-dash-body .hv-input,
+body.hv-dash-body .hv-select,
+body.hv-dash-body .hv-textarea {
+  background: var(--bg-canvas);
+  border: 1px solid var(--border-subtle);
+  border-radius: 7px;
+  padding: 9px 12px;
+  font-size: 13px;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+body.hv-dash-body .hv-input:focus,
+body.hv-dash-body .hv-select:focus,
+body.hv-dash-body .hv-textarea:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-dim);
+}
+
+body.hv-dash-body .hv-tabs {
+  background: var(--bg-canvas);
+  border: 1px solid var(--border-subtle);
+  padding: 3px;
+  border-radius: 7px;
+}
+
+body.hv-dash-body .hv-tab.active {
+  background: var(--accent-dim);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+body.hv-dash-body .hv-dropzone {
+  border: 1.5px dashed var(--border-strong);
+  background: var(--bg-canvas);
+  border-radius: var(--radius-md);
+  padding: 32px 20px;
+  transition: border-color 0.18s ease, background 0.18s ease;
+}
+
+body.hv-dash-body .hv-dropzone:hover,
+body.hv-dash-body .hv-dropzone.dragover {
+  border-color: var(--accent);
+  background: var(--accent-dim);
+}
+
+body.hv-dash-body .btn-primary {
+  background: var(--btn-white-bg);
+  color: var(--btn-white-text);
+  border-color: var(--btn-white-bg);
+  font-weight: 600;
+}
+
+body.hv-dash-body .btn-primary:hover:not(:disabled) {
+  background: var(--btn-white-hover);
+  border-color: var(--btn-white-hover);
+}
+
+body.hv-dash-body .btn-secondary {
+  background: var(--bg-elevated);
+  border-color: var(--border-strong);
+  color: var(--text-primary);
+}
+
+body.hv-dash-body .btn-secondary:hover:not(:disabled) {
+  background: var(--bg-hover);
+}
+
+/* --- Responsive FinTech Breakpoints --- */
+@media (max-width: 1260px) {
+  .fv-kpi-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .fv-quick-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+
+@media (max-width: 1024px) {
+  .fv-search-wrap { width: 190px; }
+  .fv-step-loader { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@media (max-width: 860px) {
+  .fv-shell,
+  body.hv-sidebar-collapsed .fv-shell {
+    grid-template-columns: 1fr;
+  }
+  .fv-sidebar {
+    position: fixed;
+    left: -272px;
+    top: 0;
+    bottom: 0;
+    width: 264px;
+    height: 100vh;
+    transition: left 0.22s ease;
+    box-shadow: var(--shadow-dropdown);
+  }
+  .fv-sidebar.open {
+    left: 0;
+  }
+  .fv-collapse-btn {
+    display: none;
+  }
+  .fv-topbar {
+    padding: 0 14px;
+  }
+  .hv-main {
+    padding: 18px 16px 56px;
+  }
+  .fv-kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .fv-quick-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@media (max-width: 600px) {
+  .fv-search-wrap { display: none; }
+  .fv-breadcrumb { max-width: 170px; font-size: 12px; }
+  .fv-kpi-grid { grid-template-columns: 1fr 1fr; gap: 10px; }
+  .fv-quick-grid { grid-template-columns: 1fr; }
+  .fv-step-loader { grid-template-columns: 1fr; }
+  .fv-section-card { padding: 14px 15px; }
+  form.hv-grid-2 > *, form.hv-grid-3 > *, form.hv-grid-4 > * { grid-column: auto !important; }
+}
