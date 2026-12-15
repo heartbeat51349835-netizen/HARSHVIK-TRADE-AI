@@ -397,7 +397,11 @@ function handle_trading_routes(string $method, string $route): bool
         $user = Auth::requireUser();
         AccessControlService::enforce($user, 'market_intelligence');
         $symbols = explode(',', (string)($_GET['symbols'] ?? 'EUR/USD,XAU/USD,BTC/USD'));
-        Response::success(MarketDataService::getLiveQuotes($symbols));
+        $qData = MarketDataService::getLiveQuotes($symbols);
+        if (!empty($qData['connected']) && !empty($qData['quotes'])) {
+            NotificationService::evaluatePriceAlertsForUser((int)$user['id'], $qData['quotes']);
+        }
+        Response::success($qData);
     }
 
     if ($route === 'market/scanner' && $method === 'POST') {
@@ -416,7 +420,12 @@ function handle_trading_routes(string $method, string $route): bool
         Response::success(MarketDataService::getEconomicCalendar());
     }
 
-    // --- Public & Authenticated Trading Signals (Three Independent Modules) ---
+    // --- Public Multi-Asset Ticker Strip & Approved Trading Signals ---
+    if ($route === 'public/quotes' && $method === 'GET') {
+        $symbols = ['EUR/USD', 'XAU/USD', 'BTC/USD', 'ETH/USD', 'GBP/USD', 'USD/JPY'];
+        Response::success(MarketDataService::getLiveQuotes($symbols));
+    }
+
     if ($route === 'public/signals' && $method === 'GET') {
         SchemaHelper::ensureSignalsSchema();
         $limit = max(1, min(30, (int)($_GET['limit'] ?? 12)));
@@ -819,13 +828,33 @@ function handle_trading_routes(string $method, string $route): bool
         $holdings = Database::fetchAll('SELECT * FROM portfolio_holdings WHERE user_id = ? ORDER BY updated_at DESC, id DESC', [$uid]);
         $txs = Database::fetchAll('SELECT * FROM portfolio_transactions WHERE user_id = ? ORDER BY executed_at DESC, id DESC LIMIT 100', [$uid]);
 
+        $livePriceMap = [];
+        if ($holdings !== []) {
+            $syms = array_values(array_unique(array_column($holdings, 'instrument')));
+            $qRes = MarketDataService::getLiveQuotes($syms);
+            foreach ($qRes['quotes'] ?? [] as $q) {
+                $k = strtoupper(str_replace(['/', '-', '_'], '', (string)($q['symbol'] ?? '')));
+                if ($k !== '' && !empty($q['price'])) {
+                    $livePriceMap[$k] = (float)$q['price'];
+                }
+            }
+        }
+
         $totalCost = 0.0;
         $totalValue = 0.0;
         $byMarket = [];
         foreach ($holdings as &$h) {
             $qty = (float)$h['quantity'];
             $avg = (float)$h['avg_buy_price'];
-            $cur = $h['current_price'] !== null ? (float)$h['current_price'] : $avg;
+            $normKey = strtoupper(str_replace(['/', '-', '_'], '', (string)$h['instrument']));
+            if (isset($livePriceMap[$normKey]) && $livePriceMap[$normKey] > 0) {
+                $cur = $livePriceMap[$normKey];
+                $h['current_price'] = $cur;
+                $h['live_priced'] = true;
+            } else {
+                $cur = $h['current_price'] !== null ? (float)$h['current_price'] : $avg;
+                $h['live_priced'] = false;
+            }
             $cost = $qty * $avg;
             $val = $qty * $cur;
             $h['cost_basis'] = round($cost, 2);

@@ -25,6 +25,15 @@ function handle_admin_routes(string $method, string $route): bool
         $revenue = (float)(Database::fetchOne('SELECT COALESCE(SUM(amount_inr), 0) AS s FROM payments WHERE status = "verified" AND is_test_record = 0')['s'] ?? 0);
         $apiCost = (float)(Database::fetchOne('SELECT COALESCE(SUM(cost_usd), 0) AS s FROM api_usage_logs WHERE is_test_record = 0')['s'] ?? 0);
         $testAnalyses = (int)(Database::fetchOne('SELECT COUNT(*) AS c FROM ai_analyses WHERE is_test_record = 1')['c'] ?? 0);
+        $demoAccounts = 0;
+        $openDemoPositions = 0;
+        try {
+            SchemaHelper::ensureTerminalSchema();
+            $demoAccounts = (int)(Database::fetchOne("SELECT COUNT(*) AS c FROM trading_accounts WHERE status = 'active'")['c'] ?? 0);
+            $openDemoPositions = (int)(Database::fetchOne("SELECT COUNT(*) AS c FROM trading_positions WHERE status = 'OPEN'")['c'] ?? 0);
+        } catch (Throwable $e) {
+            $demoAccounts = 0;
+        }
 
         $policy = AccessControlService::getGlobalPolicy();
         Response::success([
@@ -34,6 +43,8 @@ function handle_admin_routes(string $method, string $route): bool
             'total_revenue_inr' => $revenue,
             'total_api_cost_usd' => round($apiCost, 4),
             'test_analyses_isolated' => $testAnalyses,
+            'demo_accounts_count' => $demoAccounts,
+            'open_demo_positions' => $openDemoPositions,
             'testing_mode_enabled' => !empty($admin['testing_mode_enabled']),
             'gemini_configured' => GeminiService::isConfigured(),
             'openai_configured' => GeminiService::isConfigured() || OpenAIService::isConfigured(),

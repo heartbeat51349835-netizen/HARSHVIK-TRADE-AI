@@ -427,4 +427,74 @@ class NotificationService
         }
         return null;
     }
+
+    /**
+     * Evaluate active user price/percent alerts against fetched live market quotes and fire notifications.
+     */
+    public static function evaluatePriceAlertsForUser(int $userId, array $liveQuotes): int
+    {
+        if ($userId <= 0 || $liveQuotes === []) {
+            return 0;
+        }
+        $quoteIndex = [];
+        foreach ($liveQuotes as $q) {
+            $sym = strtoupper(str_replace(['/', '-', '_'], '', (string)($q['symbol'] ?? '')));
+            if ($sym !== '') {
+                $quoteIndex[$sym] = $q;
+            }
+        }
+        if ($quoteIndex === []) {
+            return 0;
+        }
+
+        $alerts = Database::fetchAll(
+            "SELECT * FROM market_alerts WHERE user_id = ? AND status = 'active' AND alert_type IN ('price_above', 'price_below', 'pct_change')",
+            [$userId]
+        );
+        $fired = 0;
+        foreach ($alerts as $al) {
+            $sym = strtoupper(str_replace(['/', '-', '_'], '', (string)($al['instrument'] ?? '')));
+            $q = $quoteIndex[$sym] ?? null;
+            if ($q === null || $al['threshold_value'] === null) {
+                continue;
+            }
+            $px = (float)($q['price'] ?? 0);
+            $pct = (float)($q['percent_change'] ?? 0);
+            $thresh = (float)$al['threshold_value'];
+            $type = (string)$al['alert_type'];
+
+            $hit = ($type === 'price_above' && $px > 0 && $px >= $thresh)
+                || ($type === 'price_below' && $px > 0 && $px <= $thresh)
+                || ($type === 'pct_change' && abs($pct) >= abs($thresh));
+
+            if (!$hit) {
+                continue;
+            }
+
+            $rows = Database::execute(
+                "UPDATE market_alerts SET status = 'triggered', last_triggered_at = UTC_TIMESTAMP() WHERE id = ? AND status = 'active'",
+                [(int)$al['id']]
+            );
+            if ($rows === 0) {
+                continue;
+            }
+            $fired++;
+            try {
+                self::dispatchCampaign([
+                    'title' => "Price Alert Triggered: {$al['instrument']}",
+                    'message' => "{$al['instrument']} ({$type}) crossed {$thresh}. Live price: {$px}.",
+                    'notification_type' => 'alert',
+                    'destination_url' => '/dashboard/#watchlist',
+                    'source' => 'admin_manual',
+                    'target_type' => 'selected',
+                    'target_user_id' => $userId,
+                    'event_key' => 'market_alert:' . $al['id'] . ':' . gmdate('YmdH'),
+                    'created_by' => null,
+                ]);
+            } catch (Throwable $e) {
+                error_log('[HARSHVIK_ALERT] Trigger notification failed: ' . $e->getMessage());
+            }
+        }
+        return $fired;
+    }
 }

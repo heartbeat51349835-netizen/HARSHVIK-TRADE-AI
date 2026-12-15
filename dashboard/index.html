@@ -5,12 +5,12 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Workspace — HARSHVIK AI | HARSHVIK GROUP</title>
   <meta name="robots" content="noindex, nofollow" />
-  <link rel="icon" type="image/png" sizes="64x64" href="/assets/images/favicon-64.png?v=20261215q" />
-  <link rel="icon" type="image/png" sizes="32x32" href="/assets/images/favicon-32.png?v=20261215q" />
-  <link rel="icon" type="image/svg+xml" href="/assets/images/favicon.svg?v=20261215q" />
-  <link rel="apple-touch-icon" sizes="180x180" href="/assets/images/apple-touch-icon.png?v=20261215q" />
-  <link rel="stylesheet" href="/assets/css/theme.css?v=20261215q" />
-  <link rel="stylesheet" href="/assets/css/dashboard.css?v=20261215q" />
+  <link rel="icon" type="image/png" sizes="64x64" href="/assets/images/favicon-64.png?v=20261215r" />
+  <link rel="icon" type="image/png" sizes="32x32" href="/assets/images/favicon-32.png?v=20261215r" />
+  <link rel="icon" type="image/svg+xml" href="/assets/images/favicon.svg?v=20261215r" />
+  <link rel="apple-touch-icon" sizes="180x180" href="/assets/images/apple-touch-icon.png?v=20261215r" />
+  <link rel="stylesheet" href="/assets/css/theme.css?v=20261215r" />
+  <link rel="stylesheet" href="/assets/css/dashboard.css?v=20261215r" />
 </head>
 <body class="hv-dash-body">
   <div id="dash-sidebar-backdrop" class="hv-sidebar-backdrop" style="top:0;" onclick="HVDash.toggleSidebar(false)"></div>
@@ -21,7 +21,7 @@
       <div class="fv-sidebar-top">
         <a href="/index.html" class="hv-brand" aria-label="HARSHVIK GROUP Home">
           <span class="hv-brand-mark">
-            <img src="/assets/images/brand-icon.png?v=20261215q" alt="HARSHVIK GROUP" class="hv-brand-icon-img" width="30" height="30" />
+            <img src="/assets/images/brand-icon.png?v=20261215r" alt="HARSHVIK GROUP" class="hv-brand-icon-img" width="30" height="30" />
           </span>
           <span class="hv-brand-wordmark">HARSHVIK GROUP</span>
         </a>
@@ -36,6 +36,10 @@
         <button type="button" class="hv-sidebar-item active" data-view="overview" title="Dashboard Overview" onclick="HVDash.go('overview')">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="7" height="9" x="3" y="3" rx="1"/><rect width="7" height="5" x="14" y="3" rx="1"/><rect width="7" height="9" x="14" y="12" rx="1"/><rect width="7" height="5" x="3" y="16" rx="1"/></svg>
           <span>Dashboard Overview</span>
+        </button>
+        <button type="button" class="hv-sidebar-item" data-view="terminal" title="Web Terminal (Demo Trading)" onclick="HVDash.go('terminal')">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="20" height="14" x="2" y="3" rx="2"/><path d="M8 21h8"/><path d="M12 17v4"/><path d="m7 12 3-3 2 2 5-5"/></svg>
+          <span>Web Terminal</span>
         </button>
         <button type="button" class="hv-sidebar-item" data-view="analyzer" title="AI Chart Analyzer" onclick="HVDash.go('analyzer')">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3v18h18"/><path d="m19 9-5 5-4-4-3 3"/></svg>
@@ -75,6 +79,10 @@
 
         <!-- 3. TRADING MANAGEMENT -->
         <div class="hv-sidebar-group"><span>Trading Management</span></div>
+        <button type="button" class="hv-sidebar-item" data-view="demo-accounts" title="Demo Accounts &amp; Broker Connections" onclick="HVDash.go('demo-accounts')">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1"/><path d="M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4"/></svg>
+          <span>Demo Accounts</span>
+        </button>
         <button type="button" class="hv-sidebar-item" data-view="journal" title="Trading Journal" onclick="HVDash.go('journal')">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/></svg>
           <span>Trading Journal</span>
@@ -201,9 +209,9 @@
     </div>
   </div>
 
-  <script src="/assets/js/api.js?v=20261215q"></script>
-  <script src="/assets/js/calculators.js?v=20261215q"></script>
-  <script src="/assets/js/annotator.js?v=20261215q"></script>
-  <script src="/assets/js/dashboard.js?v=20261215q"></script>
+  <script src="/assets/js/api.js?v=20261215r"></script>
+  <script src="/assets/js/calculators.js?v=20261215r"></script>
+  <script src="/assets/js/annotator.js?v=20261215r"></script>
+  <script src="/assets/js/dashboard.js?v=20261215r"></script>
 </body>
 </html>

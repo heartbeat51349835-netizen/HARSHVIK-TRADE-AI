@@ -173,6 +173,8 @@ const HVDash = {
 
     const moduleIndex = [
       { type: 'Page', title: 'Dashboard Overview', view: 'overview' },
+      { type: 'Page', title: 'Web Terminal (Demo Trading)', view: 'terminal' },
+      { type: 'Page', title: 'Demo Accounts & Brokers', view: 'demo-accounts' },
       { type: 'Page', title: 'AI Chart Analyzer', view: 'analyzer' },
       { type: 'Page', title: 'Multi-Timeframe Analysis', view: 'mtf' },
       { type: 'Page', title: 'AI Trading Assistant', view: 'assistant' },
@@ -422,6 +424,8 @@ const HVDash = {
     if (!crumbEl) return;
     const labels = {
       overview: ['Workspace', 'Dashboard Overview'],
+      terminal: ['Workspace', 'Web Terminal (Demo)'],
+      'demo-accounts': ['Trading Management', 'Demo Accounts & Brokers'],
       analyzer: ['Workspace', 'AI Chart Analyzer'],
       mtf: ['Workspace', 'Multi-Timeframe Analysis'],
       assistant: ['Workspace', 'AI Trading Assistant'],
@@ -469,6 +473,10 @@ const HVDash = {
       clearInterval(this.state.signalsPollTimer);
       this.state.signalsPollTimer = null;
     }
+    if (this.state.terminalPollTimer) {
+      clearInterval(this.state.terminalPollTimer);
+      this.state.terminalPollTimer = null;
+    }
 
     if (typeof view === 'string' && view.includes('?')) {
       const [vPart, qPart] = view.split('?');
@@ -500,6 +508,8 @@ const HVDash = {
 
     const map = {
       overview: () => this.renderOverview(),
+      terminal: () => this.renderTerminal(),
+      'demo-accounts': () => this.renderDemoAccounts(),
       analyzer: () => this.renderAnalyzer(),
       mtf: () => this.renderMtf(),
       assistant: () => this.renderAssistant(),
@@ -744,6 +754,7 @@ const HVDash = {
           </div>
           <div style="display:flex; gap:8px; flex-wrap:wrap;">
             <button type="button" class="btn btn-secondary" onclick="HVDash.go('signals')">Trading Signals</button>
+            <button type="button" class="btn btn-secondary" onclick="HVDash.go('terminal')">Web Terminal</button>
             <button type="button" class="btn btn-primary" onclick="HVDash.go('analyzer')">+ Analyze New Chart</button>
           </div>
         </div>
@@ -3322,6 +3333,10 @@ const HVDash = {
       clearInterval(this.state.signalsPollTimer);
       this.state.signalsPollTimer = null;
     }
+    if (this.state.terminalPollTimer) {
+      clearInterval(this.state.terminalPollTimer);
+      this.state.terminalPollTimer = null;
+    }
 
     main.innerHTML = `
       <div class="hv-flex-between" style="margin-bottom:12px; flex-wrap:wrap; gap:10px;">
@@ -4249,6 +4264,574 @@ const HVDash = {
         HVApi.toast(err.message || 'Unable to update profile.', 'error');
       }
     });
+  },
+
+  // 14. PRO WEB TERMINAL (DEMO TRADING + HARSHVIK AI COPILOT)
+  async renderTerminal() {
+    const main = document.getElementById('dash-main');
+    main.innerHTML = this.renderSkeleton(4);
+
+    if (this.state.terminalPollTimer) {
+      clearInterval(this.state.terminalPollTimer);
+      this.state.terminalPollTimer = null;
+    }
+
+    const qs = this.state.activeDemoAccountUuid ? ('?account_uuid=' + encodeURIComponent(this.state.activeDemoAccountUuid)) : '';
+    let snap;
+    try {
+      const res = await HVApi.get('terminal/workspace' + qs);
+      snap = res.data || {};
+    } catch (err) {
+      main.innerHTML = `<div class="hv-card hv-banner-error">${HVApi.escapeHtml(err.message || 'Unable to load Web Terminal')}</div>`;
+      return;
+    }
+
+    this.state.terminalSnap = snap;
+    const acc = snap.active_account || {};
+    this.state.activeDemoAccountUuid = acc.uuid || '';
+    const accounts = snap.accounts || [];
+    const symbols = ['EURUSD', 'GBPUSD', 'USDJPY', 'XAUUSD', 'BTCUSD', 'ETHUSD', 'NAS100'];
+    const curSym = this.state.tvSelections?.['term-tv']?.symbol || 'EURUSD';
+    const curTf = this.state.tvSelections?.['term-tv']?.tf || this.getPreferredDefaultTimeframe('15M');
+
+    main.innerHTML = `
+      <div class="hv-flex-between" style="margin-bottom:10px; flex-wrap:wrap; gap:10px;">
+        <div>
+          <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+            <h1 style="margin:0; font-size:22px;">Web Terminal</h1>
+            <span class="hv-badge hv-badge-info">DEMO ACCOUNT (VIRTUAL USD)</span>
+            <span id="term-feed-badge" class="hv-badge">${snap.quotes?.connected ? 'LIVE QUOTES' : 'FEED CHECKING'}</span>
+          </div>
+          <div style="font-size:12px; color:var(--text-muted); margin-top:2px;">Practice zero-risk execution with margin &amp; SL/TP checks, plus inline HARSHVIK AI chart intelligence.</div>
+        </div>
+        <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+          <select id="term-acc-sel" class="hv-select" style="width:210px; font-size:12.5px;">
+            ${accounts.map(a => `<option value="${HVApi.escapeHtml(a.uuid)}" ${a.uuid === acc.uuid ? 'selected' : ''}>${HVApi.escapeHtml(a.account_number)} &bull; ${HVApi.escapeHtml(a.account_name)} (1:${a.leverage})</option>`).join('')}
+          </select>
+          <button type="button" class="btn btn-secondary btn-sm" onclick="HVDash.go('demo-accounts')">Manage Accounts</button>
+        </div>
+      </div>
+
+      <div class="fv-term-metrics" id="term-metrics-bar"></div>
+
+      <div class="fv-term-grid">
+        <div style="min-width:0;">
+          ${this.renderTradingViewSection({
+            prefix: 'term-tv',
+            subtitle: 'Live multi-asset chart. Syncs automatically with your order ticket &amp; AI Copilot below.',
+            defaultSymbol: curSym,
+            defaultTf: curTf,
+            footerNote: 'Official TradingView widget &bull; Quotes priced from live server feed for Demo execution.',
+          })}
+
+          <section class="fv-section-card" style="margin-top:14px;">
+            <div class="hv-flex-between" style="margin-bottom:10px; flex-wrap:wrap; gap:8px;">
+              <div class="hv-tabs" id="term-dock-tabs">
+                <button type="button" class="hv-tab active" data-tdock="open">Open Positions (<span id="td-cnt-open">0</span>)</button>
+                <button type="button" class="hv-tab" data-tdock="pending">Pending Orders (<span id="td-cnt-pend">0</span>)</button>
+                <button type="button" class="hv-tab" data-tdock="closed">Closed History (<span id="td-cnt-closed">0</span>)</button>
+              </div>
+              <span id="term-last-sync" class="tabular-nums" style="font-size:11px; color:var(--text-muted);">Sync ready</span>
+            </div>
+            <div id="term-dock-body" class="hv-table-wrap"></div>
+          </section>
+        </div>
+
+        <aside class="fv-term-side">
+          <div class="hv-tabs" style="margin-bottom:12px;" id="term-side-tabs">
+            <button type="button" class="hv-tab active" data-tside="ticket" style="flex:1;">Order Ticket</button>
+            <button type="button" class="hv-tab" data-tside="ai" style="flex:1;">HARSHVIK AI</button>
+          </div>
+
+          <div id="term-panel-ticket">
+            <form id="term-order-form" style="display:flex; flex-direction:column; gap:10px;">
+              <div class="hv-field">
+                <label class="hv-micro-label" for="to-symbol">Instrument</label>
+                <input id="to-symbol" list="to-symbol-list" class="hv-input" value="${HVApi.escapeHtml(curSym)}" required />
+                <datalist id="to-symbol-list">
+                  ${symbols.map(s => `<option value="${s}"></option>`).join('')}
+                  <option value="AUDUSD"></option><option value="USDCAD"></option><option value="USDCHF"></option><option value="XAGUSD"></option><option value="USOIL"></option><option value="US30"></option><option value="SPX500"></option><option value="NIFTY 50"></option>
+                </datalist>
+              </div>
+
+              <div class="hv-grid-2" style="gap:8px; padding:8px; background:var(--bg-canvas); border:1px solid var(--border-subtle); border-radius:6px;">
+                <div><div class="hv-micro-label">Bid (Sell)</div><div id="to-bid-px" class="tabular-nums" style="font-weight:700; color:var(--bearish); font-size:14px;">&mdash;</div></div>
+                <div><div class="hv-micro-label">Ask (Buy)</div><div id="to-ask-px" class="tabular-nums" style="font-weight:700; color:var(--bullish); font-size:14px;">&mdash;</div></div>
+              </div>
+
+              <div class="hv-field">
+                <label class="hv-micro-label" for="to-type">Order Type</label>
+                <select id="to-type" class="hv-select">
+                  <option value="MARKET">Market Execution (Instant)</option>
+                  <option value="BUY_LIMIT">Buy Limit</option>
+                  <option value="SELL_LIMIT">Sell Limit</option>
+                  <option value="BUY_STOP">Buy Stop</option>
+                  <option value="SELL_STOP">Sell Stop</option>
+                </select>
+              </div>
+
+              <div class="hv-field" id="to-req-wrap" style="display:none;">
+                <label class="hv-micro-label" for="to-req-px">Trigger Entry Price</label>
+                <input id="to-req-px" type="number" step="any" class="hv-input" placeholder="Target entry price" />
+              </div>
+
+              <div class="hv-field">
+                <div class="hv-flex-between"><label class="hv-micro-label" for="to-lots">Volume (Lots)</label><span id="to-margin-est" class="tabular-nums" style="font-size:11px; color:var(--text-muted);">Est. Margin: —</span></div>
+                <input id="to-lots" type="number" step="0.01" min="0.01" max="100" class="hv-input" value="0.10" required />
+                <div style="display:flex; gap:5px; margin-top:4px; flex-wrap:wrap;">
+                  ${['0.01', '0.10', '0.50', '1.00'].map(v => `<button type="button" class="fv-tv-chip to-lot-chip" data-lot="${v}">${v}</button>`).join('')}
+                </div>
+              </div>
+
+              <div class="hv-grid-2" style="gap:8px;">
+                <div class="hv-field"><label class="hv-micro-label" for="to-sl">Stop Loss</label><input id="to-sl" type="number" step="any" class="hv-input" placeholder="Optional" /></div>
+                <div class="hv-field"><label class="hv-micro-label" for="to-tp">Take Profit</label><input id="to-tp" type="number" step="any" class="hv-input" placeholder="Optional" /></div>
+              </div>
+
+              <div id="to-market-btns" class="fv-term-quote-split" style="margin-top:4px;">
+                <button type="button" id="to-sell-btn" class="fv-term-btn-sell">SELL<div id="to-sell-sub" class="tabular-nums" style="font-size:11px; font-weight:500;">@ Bid</div></button>
+                <button type="button" id="to-buy-btn" class="fv-term-btn-buy">BUY<div id="to-buy-sub" class="tabular-nums" style="font-size:11px; font-weight:500;">@ Ask</div></button>
+              </div>
+              <button type="submit" id="to-pend-btn" class="btn btn-primary" style="display:none; width:100%;">Place Pending Order</button>
+
+              <div style="font-size:11px; color:var(--text-muted); padding-top:6px; border-top:1px solid var(--border-subtle);">
+                Demo Execution Mode &bull; Simulated funds only &bull; Closed trades auto-log to Trading Journal.
+              </div>
+            </form>
+          </div>
+
+          <div id="term-panel-ai" style="display:none;">
+            <div style="font-size:12.5px; color:var(--text-secondary); margin-bottom:10px;">
+              Run HARSHVIK AI structural scan on the active chart symbol &amp; timeframe to evaluate directional bias and optional levels.
+            </div>
+            <button type="button" id="term-ai-run-btn" class="btn btn-primary" style="width:100%; margin-bottom:10px;">Analyze Active Chart</button>
+            <div id="term-ai-out" style="font-size:12.5px;"></div>
+            <button type="button" class="btn btn-secondary btn-sm" style="width:100%; margin-top:10px;" onclick="HVDash.go('analyzer')">Open Full Screenshot Vision Analyzer &rarr;</button>
+          </div>
+        </aside>
+      </div>
+    `;
+
+    const symInput = document.getElementById('to-symbol');
+    const tvCtrl = this.bindTradingViewSection({
+      prefix: 'term-tv',
+      instrumentInput: symInput,
+      defaultSymbol: curSym,
+      defaultTf: curTf,
+    });
+
+    let activeDockTab = 'open';
+    const paintMetricsAndDock = (s) => {
+      this.state.terminalSnap = s;
+      const m = s.metrics || {};
+      const activeA = s.active_account || {};
+      const openPos = s.open_positions || [];
+      const pendOrd = s.pending_orders || [];
+      const closedPos = s.closed_positions || [];
+      const quotes = s.quotes?.quotes || {};
+
+      const curSymNorm = (symInput.value || 'EURUSD').trim().toUpperCase().replace(/[\/\-_]/g, '').replace('NIFTY50', 'NIFTY 50');
+      const curQ = quotes[curSymNorm] || null;
+      const feedBadge = document.getElementById('term-feed-badge');
+      if (feedBadge) {
+        feedBadge.className = 'hv-badge ' + (s.quotes?.connected ? 'hv-badge-bullish' : 'hv-badge-warning');
+        feedBadge.textContent = s.quotes?.connected ? 'LIVE QUOTES' : 'FEED UNAVAILABLE';
+      }
+
+      document.getElementById('to-bid-px').textContent = curQ ? curQ.bid : 'Unavailable';
+      document.getElementById('to-ask-px').textContent = curQ ? curQ.ask : 'Unavailable';
+      document.getElementById('to-sell-sub').textContent = curQ ? `@ ${curQ.bid}` : '@ Bid';
+      document.getElementById('to-buy-sub').textContent = curQ ? `@ ${curQ.ask}` : '@ Ask';
+
+      const lots = Math.max(0.01, Number(document.getElementById('to-lots')?.value || 0.1));
+      const spec = (s.specs || {})[curSymNorm] || { contract: 1 };
+      const pxEst = curQ ? curQ.ask : 0;
+      const estMargin = pxEst > 0 ? ((lots * Number(spec.contract || 1) * pxEst) / Math.max(1, Number(activeA.leverage || 100))).toFixed(2) : '—';
+      document.getElementById('to-margin-est').textContent = `Est. Margin: $${estMargin}`;
+
+      const pnl = Number(m.unrealized_pnl || 0);
+      document.getElementById('term-metrics-bar').innerHTML = `
+        <div><div class="fv-term-stat-label">Balance</div><div class="fv-term-stat-val">$${Number(m.balance || 0).toFixed(2)}</div></div>
+        <div><div class="fv-term-stat-label">Equity</div><div class="fv-term-stat-val">$${Number(m.equity || 0).toFixed(2)}</div></div>
+        <div><div class="fv-term-stat-label">Floating P&amp;L</div><div class="fv-term-stat-val" style="color:${pnl >= 0 ? 'var(--bullish)' : 'var(--bearish)'};">${pnl >= 0 ? '+' : ''}$${pnl.toFixed(2)}</div></div>
+        <div><div class="fv-term-stat-label">Used Margin</div><div class="fv-term-stat-val">$${Number(m.used_margin || 0).toFixed(2)}</div></div>
+        <div><div class="fv-term-stat-label">Free Margin</div><div class="fv-term-stat-val">$${Number(m.free_margin || 0).toFixed(2)}</div></div>
+        <div><div class="fv-term-stat-label">Margin Level</div><div class="fv-term-stat-val">${m.margin_level_pct != null ? (m.margin_level_pct + '%') : '—'}</div></div>
+      `;
+
+      document.getElementById('td-cnt-open').textContent = openPos.length;
+      document.getElementById('td-cnt-pend').textContent = pendOrd.length;
+      document.getElementById('td-cnt-closed').textContent = closedPos.length;
+      const syncEl = document.getElementById('term-last-sync');
+      if (syncEl) syncEl.textContent = 'Synced ' + new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+
+      const dock = document.getElementById('term-dock-body');
+      if (!dock) return;
+      if (activeDockTab === 'open') {
+        dock.innerHTML = `<table class="hv-table">
+          <thead><tr><th>Symbol</th><th>Side / Lots</th><th>Open</th><th>Current</th><th>SL / TP</th><th>P&amp;L (USD)</th><th>Actions</th></tr></thead>
+          <tbody>
+            ${openPos.map(p => {
+              const uPnl = Number(p.unrealized_pnl || 0);
+              return `<tr>
+                <td><strong>${HVApi.escapeHtml(p.symbol)}</strong></td>
+                <td><span class="hv-badge ${p.side === 'BUY' ? 'hv-badge-bullish' : 'hv-badge-bearish'}">${p.side}</span> ${p.volume_lots}</td>
+                <td class="tabular-nums">${p.open_price}</td>
+                <td class="tabular-nums">${p.current_price ?? '—'}</td>
+                <td class="tabular-nums" style="font-size:11.5px;">${p.stop_loss ?? '—'} / ${p.take_profit ?? '—'}</td>
+                <td class="tabular-nums" style="font-weight:700; color:${uPnl >= 0 ? 'var(--bullish)' : 'var(--bearish)'};">${uPnl >= 0 ? '+' : ''}$${uPnl.toFixed(2)}</td>
+                <td style="display:flex; gap:6px;">
+                  <button type="button" class="btn btn-secondary btn-sm term-edit-pos" data-uuid="${HVApi.escapeHtml(p.uuid)}" data-sl="${p.stop_loss ?? ''}" data-tp="${p.take_profit ?? ''}">SL/TP</button>
+                  <button type="button" class="btn btn-danger btn-sm term-close-pos" data-uuid="${HVApi.escapeHtml(p.uuid)}">Close</button>
+                </td>
+              </tr>`;
+            }).join('') || '<tr><td colspan="7" style="color:var(--text-muted);">No open positions. Use the Order Ticket on the right to place a Demo trade.</td></tr>'}
+          </tbody>
+        </table>`;
+      } else if (activeDockTab === 'pending') {
+        dock.innerHTML = `<table class="hv-table">
+          <thead><tr><th>Symbol</th><th>Type / Side</th><th>Lots</th><th>Trigger Price</th><th>SL / TP</th><th>Created</th><th>Action</th></tr></thead>
+          <tbody>
+            ${pendOrd.map(o => `<tr>
+              <td><strong>${HVApi.escapeHtml(o.symbol)}</strong></td>
+              <td>${HVApi.escapeHtml(o.order_type)}</td>
+              <td class="tabular-nums">${o.volume_lots}</td>
+              <td class="tabular-nums">${o.requested_price}</td>
+              <td class="tabular-nums">${o.stop_loss ?? '—'} / ${o.take_profit ?? '—'}</td>
+              <td class="tabular-nums" style="font-size:11.5px;">${HVApi.escapeHtml(o.created_at)}</td>
+              <td><button type="button" class="btn btn-ghost btn-sm term-cancel-ord" data-uuid="${HVApi.escapeHtml(o.uuid)}">Cancel</button></td>
+            </tr>`).join('') || '<tr><td colspan="7" style="color:var(--text-muted);">No pending limit or stop orders.</td></tr>'}
+          </tbody>
+        </table>`;
+      } else {
+        dock.innerHTML = `<table class="hv-table">
+          <thead><tr><th>Symbol</th><th>Side / Lots</th><th>Open &rarr; Close</th><th>Reason</th><th>Realized P&amp;L</th><th>Closed At</th></tr></thead>
+          <tbody>
+            ${closedPos.map(c => {
+              const rp = Number(c.realized_pnl || 0);
+              return `<tr>
+                <td><strong>${HVApi.escapeHtml(c.symbol)}</strong></td>
+                <td><span class="hv-badge ${c.side === 'BUY' ? 'hv-badge-bullish' : 'hv-badge-bearish'}">${c.side}</span> ${c.volume_lots}</td>
+                <td class="tabular-nums">${c.open_price} &rarr; ${c.close_price}</td>
+                <td><span class="hv-badge">${HVApi.escapeHtml(c.close_reason || 'MANUAL')}</span></td>
+                <td class="tabular-nums" style="font-weight:700; color:${rp >= 0 ? 'var(--bullish)' : 'var(--bearish)'};">${rp >= 0 ? '+' : ''}$${rp.toFixed(2)}</td>
+                <td class="tabular-nums" style="font-size:11.5px;">${HVApi.escapeHtml(c.closed_at || '')}</td>
+              </tr>`;
+            }).join('') || '<tr><td colspan="6" style="color:var(--text-muted);">No closed demo trades yet.</td></tr>'}
+          </tbody>
+        </table>`;
+      }
+
+      dock.querySelectorAll('.term-close-pos').forEach(b => b.addEventListener('click', async () => {
+        try {
+          const r = await HVApi.post(`terminal/positions/${b.dataset.uuid}/close`, {});
+          HVApi.toast(r.message || 'Position closed.', 'success');
+          await refreshWorkspace();
+        } catch (e) { HVApi.toast(e.message, 'error'); }
+      }));
+      dock.querySelectorAll('.term-edit-pos').forEach(b => b.addEventListener('click', async () => {
+        const sl = window.prompt('Stop Loss price (leave blank to clear):', b.dataset.sl || '');
+        if (sl === null) return;
+        const tp = window.prompt('Take Profit price (leave blank to clear):', b.dataset.tp || '');
+        if (tp === null) return;
+        try {
+          await HVApi.patch(`terminal/positions/${b.dataset.uuid}`, { stop_loss: sl.trim() || null, take_profit: tp.trim() || null });
+          HVApi.toast('Position SL/TP updated.', 'success');
+          await refreshWorkspace();
+        } catch (e) { HVApi.toast(e.message, 'error'); }
+      }));
+      dock.querySelectorAll('.term-cancel-ord').forEach(b => b.addEventListener('click', async () => {
+        try {
+          await HVApi.del(`terminal/orders/${b.dataset.uuid}`);
+          HVApi.toast('Pending order cancelled.', 'success');
+          await refreshWorkspace();
+        } catch (e) { HVApi.toast(e.message, 'error'); }
+      }));
+    };
+
+    const refreshWorkspace = async () => {
+      try {
+        const q = this.state.activeDemoAccountUuid ? ('?account_uuid=' + encodeURIComponent(this.state.activeDemoAccountUuid)) : '';
+        const r = await HVApi.get('terminal/workspace' + q);
+        if (r.data) {
+          if (Array.isArray(r.data.triggered_events) && r.data.triggered_events.length) {
+            HVApi.toast(`Terminal event: ${r.data.triggered_events[0].symbol} updated`, 'info');
+          }
+          paintMetricsAndDock(r.data);
+        }
+      } catch {}
+    };
+
+    paintMetricsAndDock(snap);
+
+    document.getElementById('term-acc-sel')?.addEventListener('change', (ev) => {
+      this.state.activeDemoAccountUuid = ev.target.value;
+      refreshWorkspace();
+    });
+
+    document.querySelectorAll('#term-dock-tabs [data-tdock]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        activeDockTab = btn.dataset.tdock || 'open';
+        document.querySelectorAll('#term-dock-tabs [data-tdock]').forEach(b => b.classList.toggle('active', b === btn));
+        paintMetricsAndDock(this.state.terminalSnap || snap);
+      });
+    });
+
+    document.querySelectorAll('#term-side-tabs [data-tside]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const sTab = btn.dataset.tside || 'ticket';
+        document.querySelectorAll('#term-side-tabs [data-tside]').forEach(b => b.classList.toggle('active', b === btn));
+        document.getElementById('term-panel-ticket').style.display = sTab === 'ticket' ? 'block' : 'none';
+        document.getElementById('term-panel-ai').style.display = sTab === 'ai' ? 'block' : 'none';
+      });
+    });
+
+    document.getElementById('to-type')?.addEventListener('change', (ev) => {
+      const isMkt = ev.target.value === 'MARKET';
+      document.getElementById('to-req-wrap').style.display = isMkt ? 'none' : 'flex';
+      document.getElementById('to-market-btns').style.display = isMkt ? 'grid' : 'none';
+      document.getElementById('to-pend-btn').style.display = isMkt ? 'none' : 'block';
+    });
+
+    document.querySelectorAll('.to-lot-chip').forEach(c => {
+      c.addEventListener('click', () => {
+        document.getElementById('to-lots').value = c.dataset.lot || '0.10';
+        paintMetricsAndDock(this.state.terminalSnap || snap);
+      });
+    });
+    document.getElementById('to-lots')?.addEventListener('input', () => paintMetricsAndDock(this.state.terminalSnap || snap));
+    symInput?.addEventListener('change', () => paintMetricsAndDock(this.state.terminalSnap || snap));
+
+    const submitOrder = async (side) => {
+      const orderType = document.getElementById('to-type').value;
+      const effSide = orderType === 'MARKET' ? side : (orderType.startsWith('SELL') ? 'SELL' : 'BUY');
+      try {
+        const r = await HVApi.post('terminal/orders', {
+          account_uuid: this.state.activeDemoAccountUuid,
+          symbol: symInput.value.trim(),
+          order_type: orderType,
+          side: effSide,
+          volume_lots: Number(document.getElementById('to-lots').value),
+          requested_price: orderType === 'MARKET' ? null : (document.getElementById('to-req-px').value || null),
+          stop_loss: document.getElementById('to-sl').value || null,
+          take_profit: document.getElementById('to-tp').value || null,
+        });
+        HVApi.toast(r.message || 'Order submitted.', 'success');
+        await refreshWorkspace();
+      } catch (err) {
+        HVApi.toast(err.message || 'Order rejected.', 'error');
+      }
+    };
+
+    document.getElementById('to-sell-btn')?.addEventListener('click', () => submitOrder('SELL'));
+    document.getElementById('to-buy-btn')?.addEventListener('click', () => submitOrder('BUY'));
+    document.getElementById('term-order-form')?.addEventListener('submit', (e) => {
+      e.preventDefault();
+      submitOrder('BUY');
+    });
+
+    document.getElementById('term-ai-run-btn')?.addEventListener('click', async () => {
+      const btn = document.getElementById('term-ai-run-btn');
+      const out = document.getElementById('term-ai-out');
+      const tf = document.getElementById('term-tv-tf-select')?.value || '1H';
+      btn.disabled = true; btn.textContent = 'Analyzing...';
+      out.innerHTML = '<div style="color:var(--text-muted);">Evaluating live market structure...</div>';
+      try {
+        const r = await HVApi.post('terminal/ai-copilot', { symbol: symInput.value.trim(), timeframe: tf });
+        const d = r.data || {};
+        const badgeCls = d.bias === 'BUY' ? 'hv-badge-bullish' : (d.bias === 'SELL' ? 'hv-badge-bearish' : 'hv-badge-warning');
+        out.innerHTML = `
+          <div style="padding:10px; background:var(--bg-canvas); border:1px solid var(--border-subtle); border-radius:6px;">
+            <div class="hv-flex-between" style="margin-bottom:6px;">
+              <strong>${HVApi.escapeHtml(d.symbol)} (${HVApi.escapeHtml(d.timeframe)})</strong>
+              <span class="hv-badge ${badgeCls}">${HVApi.escapeHtml(d.bias)}</span>
+            </div>
+            <div style="font-size:12px; color:var(--text-muted); margin-bottom:6px;">Trend: <strong>${HVApi.escapeHtml(d.trend)}</strong> &bull; R:R ${HVApi.escapeHtml(d.risk_reward || '—')}</div>
+            <div class="tabular-nums" style="font-size:12px; margin-bottom:8px;">Entry: ${HVApi.escapeHtml(d.entry_price ?? d.current_price ?? '—')} | SL: ${HVApi.escapeHtml(d.stop_loss ?? '—')} | TP: ${HVApi.escapeHtml(d.take_profit ?? '—')}</div>
+            <div style="font-size:12px; color:var(--text-secondary); line-height:1.45; margin-bottom:8px;">${HVApi.escapeHtml(d.rationale || '')}</div>
+            ${(d.stop_loss || d.take_profit) ? `<button type="button" id="term-ai-fill-btn" class="btn btn-secondary btn-sm" style="width:100%;">Fill Order Ticket SL / TP</button>` : ''}
+          </div>`;
+        document.getElementById('term-ai-fill-btn')?.addEventListener('click', () => {
+          if (d.stop_loss) document.getElementById('to-sl').value = d.stop_loss;
+          if (d.take_profit) document.getElementById('to-tp').value = d.take_profit;
+          document.querySelector('#term-side-tabs [data-tside="ticket"]')?.click();
+          HVApi.toast('SL & TP copied to Order Ticket. Review and click BUY/SELL manually.', 'info');
+        });
+      } catch (err) {
+        out.innerHTML = `<div class="hv-banner hv-banner-error">${HVApi.escapeHtml(err.message)}</div>`;
+      } finally {
+        btn.disabled = false; btn.textContent = 'Analyze Active Chart';
+      }
+    });
+
+    this.state.terminalPollTimer = setInterval(() => {
+      if (this.state.currentView === 'terminal') refreshWorkspace();
+    }, 6000);
+  },
+
+  // 15. DEMO ACCOUNTS & FUTURE BROKER CONNECTIONS
+  async renderDemoAccounts() {
+    const main = document.getElementById('dash-main');
+    main.innerHTML = this.renderSkeleton(4);
+    try {
+      const [accRes, brkRes] = await Promise.all([
+        HVApi.get('demo-accounts'),
+        HVApi.get('broker-connections'),
+      ]);
+      const accounts = accRes.data?.accounts || [];
+      const ledger = accRes.data?.ledger || [];
+      const providers = brkRes.data?.supported_providers || [];
+      const connections = brkRes.data?.connections || [];
+
+      main.innerHTML = `
+        <div class="hv-flex-between" style="margin-bottom:16px; flex-wrap:wrap; gap:10px;">
+          <div>
+            <h1 style="margin:0 0 4px; font-size:24px;">Demo Accounts &amp; Broker Connections</h1>
+            <p style="margin:0; font-size:13px; color:var(--text-secondary);">Create/reset risk-free USD Demo accounts and store encrypted external broker API profiles for future live routing.</p>
+          </div>
+          <button type="button" class="btn btn-primary" onclick="HVDash.go('terminal')">Open Web Terminal &rarr;</button>
+        </div>
+
+        <div class="hv-grid-2" style="gap:18px; margin-bottom:18px; align-items:start;">
+          <div class="hv-card">
+            <h3 style="margin:0 0 12px;">Your Virtual Demo Accounts (${accounts.length}/5)</h3>
+            <div style="display:flex; flex-direction:column; gap:10px;">
+              ${accounts.map(a => `
+                <div style="padding:12px; background:var(--bg-canvas); border:1px solid ${Number(a.is_default) ? 'var(--accent)' : 'var(--border-subtle)'}; border-radius:8px;">
+                  <div class="hv-flex-between" style="margin-bottom:6px;">
+                    <div><strong>${HVApi.escapeHtml(a.account_name)}</strong> <span class="tabular-nums" style="font-size:11.5px; color:var(--text-muted);">(${HVApi.escapeHtml(a.account_number)})</span></div>
+                    <span class="hv-badge hv-badge-info">DEMO 1:${a.leverage}</span>
+                  </div>
+                  <div class="tabular-nums" style="font-size:20px; font-weight:700; margin-bottom:8px;">$${Number(a.balance).toFixed(2)} <span style="font-size:11px; color:var(--text-muted); font-weight:400;">USD</span></div>
+                  <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                    <button type="button" class="btn btn-primary btn-sm" onclick="HVDash.state.activeDemoAccountUuid='${HVApi.escapeHtml(a.uuid)}'; HVDash.go('terminal')">Trade</button>
+                    <button type="button" class="btn btn-secondary btn-sm da-act-btn" data-uuid="${HVApi.escapeHtml(a.uuid)}" data-act="topup">+ $5,000</button>
+                    <button type="button" class="btn btn-ghost btn-sm da-act-btn" data-uuid="${HVApi.escapeHtml(a.uuid)}" data-act="reset">Reset</button>
+                    ${!Number(a.is_default) ? `<button type="button" class="btn btn-ghost btn-sm da-act-btn" data-uuid="${HVApi.escapeHtml(a.uuid)}" data-act="set_default">Set Default</button>` : '<span class="hv-badge hv-badge-bullish">Default</span>'}
+                  </div>
+                </div>
+              `).join('')}
+            </div>
+          </div>
+
+          <div class="hv-card">
+            <h3 style="margin:0 0 12px;">Create New Demo Account</h3>
+            <form id="da-create-form" style="display:flex; flex-direction:column; gap:10px;">
+              <div class="hv-field"><label class="hv-micro-label">Account Label</label><input id="da-name" class="hv-input" value="SMC Swing Demo" required /></div>
+              <div class="hv-grid-2">
+                <div class="hv-field"><label class="hv-micro-label">Initial Virtual Balance (USD)</label><input id="da-bal" type="number" min="100" max="1000000" class="hv-input" value="25000" required /></div>
+                <div class="hv-field"><label class="hv-micro-label">Leverage</label><select id="da-lev" class="hv-select"><option value="20">1:20</option><option value="50">1:50</option><option value="100" selected>1:100</option><option value="200">1:200</option><option value="500">1:500</option></select></div>
+              </div>
+              <button type="submit" class="btn btn-primary">Create Demo Account</button>
+            </form>
+          </div>
+        </div>
+
+        <div class="hv-grid-2" style="gap:18px; align-items:start;">
+          <div class="hv-card">
+            <h3 style="margin:0 0 8px;">Future Broker Integration Vault</h3>
+            <p style="font-size:12.5px; color:var(--text-muted); margin:0 0 12px;">Pre-store encrypted API credentials for external brokers (MT5, cTrader, OANDA, Indian brokers). Live external execution unlocks only when bridge adapters are activated.</p>
+            <form id="brk-conn-form" style="display:flex; flex-direction:column; gap:10px; margin-bottom:14px;">
+              <div class="hv-grid-2">
+                <div class="hv-field"><label class="hv-micro-label">Broker Provider</label><select id="brk-prov" class="hv-select">${providers.map(p => `<option value="${HVApi.escapeHtml(p.code)}">${HVApi.escapeHtml(p.name)}</option>`).join('')}</select></div>
+                <div class="hv-field"><label class="hv-micro-label">Mode</label><select id="brk-type" class="hv-select"><option value="demo">External Demo</option><option value="live">External Live</option></select></div>
+              </div>
+              <div class="hv-grid-2">
+                <div class="hv-field"><label class="hv-micro-label">Account Label</label><input id="brk-lbl" class="hv-input" placeholder="e.g. MT5 Main" required /></div>
+                <div class="hv-field"><label class="hv-micro-label">Account Number / Login</label><input id="brk-id" class="hv-input" placeholder="Broker Account ID" required /></div>
+              </div>
+              <div class="hv-grid-2">
+                <div class="hv-field"><label class="hv-micro-label">Server Name</label><input id="brk-srv" class="hv-input" placeholder="Optional server" /></div>
+                <div class="hv-field"><label class="hv-micro-label">API Token / Key</label><input id="brk-key" type="password" class="hv-input" placeholder="Encrypted at rest" required /></div>
+              </div>
+              <button type="submit" class="btn btn-secondary">Save Encrypted Connection Profile</button>
+            </form>
+            ${connections.map(c => `
+              <div class="hv-flex-between" style="padding:8px 0; border-top:1px solid var(--border-subtle); font-size:12.5px;">
+                <div><strong>${HVApi.escapeHtml(c.label)}</strong> (${HVApi.escapeHtml(c.provider_code.toUpperCase())} &bull; #${HVApi.escapeHtml(c.external_account_id)})</div>
+                <div style="display:flex; gap:6px; align-items:center;">
+                  <span class="hv-badge hv-badge-info">${HVApi.escapeHtml(c.connection_status)}</span>
+                  <button type="button" class="btn btn-ghost btn-sm brk-del-btn" data-uuid="${HVApi.escapeHtml(c.uuid)}">Remove</button>
+                </div>
+              </div>
+            `).join('') || '<div style="font-size:12px; color:var(--text-muted);">No external broker profiles saved yet.</div>'}
+          </div>
+
+          <div class="hv-card">
+            <h3 style="margin:0 0 12px;">Demo Account Ledger</h3>
+            <div class="hv-table-wrap">
+              <table class="hv-table">
+                <thead><tr><th>Account</th><th>Event</th><th>Amount</th><th>Balance</th><th>Note</th></tr></thead>
+                <tbody>
+                  ${ledger.map(l => `
+                    <tr>
+                      <td class="tabular-nums" style="font-size:11.5px;">${HVApi.escapeHtml(l.account_number)}</td>
+                      <td><span class="hv-badge">${HVApi.escapeHtml(l.entry_type)}</span></td>
+                      <td class="tabular-nums" style="color:${Number(l.amount) >= 0 ? 'var(--bullish)' : 'var(--bearish)'};">${Number(l.amount) >= 0 ? '+' : ''}$${l.amount}</td>
+                      <td class="tabular-nums">$${l.balance_after}</td>
+                      <td style="font-size:11.5px; color:var(--text-muted);">${HVApi.escapeHtml(l.note || '—')}</td>
+                    </tr>
+                  `).join('') || '<tr><td colspan="5" style="color:var(--text-muted);">No ledger entries yet.</td></tr>'}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      `;
+
+      document.getElementById('da-create-form')?.addEventListener('submit', async (ev) => {
+        ev.preventDefault();
+        try {
+          await HVApi.post('demo-accounts', {
+            account_name: document.getElementById('da-name').value.trim(),
+            balance: Number(document.getElementById('da-bal').value),
+            leverage: Number(document.getElementById('da-lev').value),
+          });
+          HVApi.toast('Demo account created.', 'success');
+          this.renderDemoAccounts();
+        } catch (err) { HVApi.toast(err.message, 'error'); }
+      });
+
+      document.querySelectorAll('.da-act-btn').forEach(btn => {
+        btn.addEventListener('click', async () => {
+          const act = btn.dataset.act;
+          try {
+            await HVApi.post(`demo-accounts/${btn.dataset.uuid}/action`, {
+              action: act,
+              amount: act === 'topup' ? 5000 : 10000,
+            });
+            HVApi.toast('Demo account updated.', 'success');
+            this.renderDemoAccounts();
+          } catch (err) { HVApi.toast(err.message, 'error'); }
+        });
+      });
+
+      document.getElementById('brk-conn-form')?.addEventListener('submit', async (ev) => {
+        ev.preventDefault();
+        try {
+          const r = await HVApi.post('broker-connections', {
+            provider_code: document.getElementById('brk-prov').value,
+            account_type: document.getElementById('brk-type').value,
+            label: document.getElementById('brk-lbl').value.trim(),
+            external_account_id: document.getElementById('brk-id').value.trim(),
+            server_name: document.getElementById('brk-srv').value.trim(),
+            api_key: document.getElementById('brk-key').value,
+          });
+          HVApi.toast(r.message || 'Broker profile saved.', 'success');
+          this.renderDemoAccounts();
+        } catch (err) { HVApi.toast(err.message, 'error'); }
+      });
+
+      document.querySelectorAll('.brk-del-btn').forEach(btn => {
+        btn.addEventListener('click', async () => {
+          await HVApi.del(`broker-connections/${btn.dataset.uuid}`);
+          HVApi.toast('Broker connection removed.', 'success');
+          this.renderDemoAccounts();
+        });
+      });
+    } catch (err) {
+      main.innerHTML = `<div class="hv-card hv-banner-error">${HVApi.escapeHtml(err.message)}</div>`;
+    }
   },
 };
 

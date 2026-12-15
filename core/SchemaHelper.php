@@ -472,4 +472,144 @@ final class SchemaHelper
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"
         );
     }
+
+    public static function ensureTerminalSchema(): void
+    {
+        static $checked = false;
+        if ($checked) {
+            return;
+        }
+        $checked = true;
+
+        Database::execute(
+            "CREATE TABLE IF NOT EXISTS broker_connections (
+                id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+                uuid CHAR(36) NOT NULL,
+                user_id BIGINT UNSIGNED NOT NULL,
+                provider_code VARCHAR(32) NOT NULL,
+                label VARCHAR(80) NOT NULL,
+                account_type ENUM('demo', 'live') NOT NULL DEFAULT 'demo',
+                server_name VARCHAR(120) NULL,
+                external_account_id VARCHAR(64) NULL,
+                encrypted_credentials_json MEDIUMTEXT NULL,
+                connection_status ENUM('not_connected', 'configured', 'connected', 'error') NOT NULL DEFAULT 'configured',
+                last_error VARCHAR(255) NULL,
+                last_synced_at DATETIME NULL,
+                created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                PRIMARY KEY (id),
+                UNIQUE KEY uq_broker_conn_uuid (uuid),
+                INDEX idx_broker_conn_user (user_id),
+                CONSTRAINT fk_broker_conn_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"
+        );
+
+        Database::execute(
+            "CREATE TABLE IF NOT EXISTS trading_accounts (
+                id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+                uuid CHAR(36) NOT NULL,
+                user_id BIGINT UNSIGNED NOT NULL,
+                account_number VARCHAR(32) NOT NULL,
+                account_name VARCHAR(80) NOT NULL DEFAULT 'Standard Demo Account',
+                account_mode ENUM('demo', 'live_broker') NOT NULL DEFAULT 'demo',
+                broker_connection_id BIGINT UNSIGNED NULL,
+                currency CHAR(3) NOT NULL DEFAULT 'USD',
+                leverage INT UNSIGNED NOT NULL DEFAULT 100,
+                balance DECIMAL(16, 2) NOT NULL DEFAULT 10000.00,
+                initial_balance DECIMAL(16, 2) NOT NULL DEFAULT 10000.00,
+                is_default TINYINT(1) NOT NULL DEFAULT 0,
+                status ENUM('active', 'archived') NOT NULL DEFAULT 'active',
+                created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                PRIMARY KEY (id),
+                UNIQUE KEY uq_tr_acc_uuid (uuid),
+                UNIQUE KEY uq_tr_acc_num (account_number),
+                INDEX idx_tr_acc_user (user_id, status),
+                CONSTRAINT fk_tr_acc_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE,
+                CONSTRAINT fk_tr_acc_broker FOREIGN KEY (broker_connection_id) REFERENCES broker_connections (id) ON DELETE SET NULL
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"
+        );
+
+        Database::execute(
+            "CREATE TABLE IF NOT EXISTS trading_orders (
+                id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+                uuid CHAR(36) NOT NULL,
+                account_id BIGINT UNSIGNED NOT NULL,
+                user_id BIGINT UNSIGNED NOT NULL,
+                symbol VARCHAR(64) NOT NULL,
+                market_code VARCHAR(32) NOT NULL DEFAULT 'FOREX',
+                order_type ENUM('MARKET', 'BUY_LIMIT', 'SELL_LIMIT', 'BUY_STOP', 'SELL_STOP') NOT NULL DEFAULT 'MARKET',
+                side ENUM('BUY', 'SELL') NOT NULL,
+                volume_lots DECIMAL(12, 4) NOT NULL,
+                requested_price DECIMAL(18, 6) NULL,
+                executed_price DECIMAL(18, 6) NULL,
+                stop_loss DECIMAL(18, 6) NULL,
+                take_profit DECIMAL(18, 6) NULL,
+                status ENUM('PENDING', 'FILLED', 'CANCELLED', 'REJECTED') NOT NULL DEFAULT 'PENDING',
+                reject_reason VARCHAR(255) NULL,
+                ai_analysis_uuid CHAR(36) NULL,
+                created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                filled_at DATETIME NULL,
+                cancelled_at DATETIME NULL,
+                PRIMARY KEY (id),
+                UNIQUE KEY uq_tr_ord_uuid (uuid),
+                INDEX idx_tr_ord_acc_status (account_id, status),
+                INDEX idx_tr_ord_user (user_id, created_at),
+                CONSTRAINT fk_tr_ord_acc FOREIGN KEY (account_id) REFERENCES trading_accounts (id) ON DELETE CASCADE,
+                CONSTRAINT fk_tr_ord_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"
+        );
+
+        Database::execute(
+            "CREATE TABLE IF NOT EXISTS trading_positions (
+                id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+                uuid CHAR(36) NOT NULL,
+                account_id BIGINT UNSIGNED NOT NULL,
+                user_id BIGINT UNSIGNED NOT NULL,
+                order_id BIGINT UNSIGNED NULL,
+                symbol VARCHAR(64) NOT NULL,
+                market_code VARCHAR(32) NOT NULL DEFAULT 'FOREX',
+                side ENUM('BUY', 'SELL') NOT NULL,
+                volume_lots DECIMAL(12, 4) NOT NULL,
+                contract_size DECIMAL(14, 2) NOT NULL DEFAULT 100000.00,
+                open_price DECIMAL(18, 6) NOT NULL,
+                close_price DECIMAL(18, 6) NULL,
+                stop_loss DECIMAL(18, 6) NULL,
+                take_profit DECIMAL(18, 6) NULL,
+                margin_used DECIMAL(16, 2) NOT NULL DEFAULT 0.00,
+                commission DECIMAL(12, 2) NOT NULL DEFAULT 0.00,
+                swap DECIMAL(12, 2) NOT NULL DEFAULT 0.00,
+                realized_pnl DECIMAL(16, 2) NULL,
+                status ENUM('OPEN', 'CLOSED') NOT NULL DEFAULT 'OPEN',
+                close_reason ENUM('MANUAL', 'STOP_LOSS', 'TAKE_PROFIT', 'STOP_OUT') NULL,
+                opened_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                closed_at DATETIME NULL,
+                PRIMARY KEY (id),
+                UNIQUE KEY uq_tr_pos_uuid (uuid),
+                INDEX idx_tr_pos_acc_status (account_id, status),
+                INDEX idx_tr_pos_user (user_id, opened_at),
+                CONSTRAINT fk_tr_pos_acc FOREIGN KEY (account_id) REFERENCES trading_accounts (id) ON DELETE CASCADE,
+                CONSTRAINT fk_tr_pos_user FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"
+        );
+
+        Database::execute(
+            "CREATE TABLE IF NOT EXISTS account_ledger (
+                id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+                uuid CHAR(36) NOT NULL,
+                account_id BIGINT UNSIGNED NOT NULL,
+                user_id BIGINT UNSIGNED NOT NULL,
+                entry_type ENUM('INITIAL_DEPOSIT', 'TOP_UP', 'RESET', 'TRADE_PNL', 'COMMISSION') NOT NULL,
+                amount DECIMAL(16, 2) NOT NULL,
+                balance_after DECIMAL(16, 2) NOT NULL,
+                note VARCHAR(255) NULL,
+                ref_uuid CHAR(36) NULL,
+                created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                PRIMARY KEY (id),
+                UNIQUE KEY uq_ledger_uuid (uuid),
+                INDEX idx_ledger_acc (account_id, created_at),
+                CONSTRAINT fk_ledger_acc FOREIGN KEY (account_id) REFERENCES trading_accounts (id) ON DELETE CASCADE
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"
+        );
+    }
 }

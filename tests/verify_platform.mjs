@@ -619,7 +619,7 @@ check('Frontend Dashboard & Admin support single clean 15-timeframe dropdown per
   assert.ok(dashJs.includes("'720'") && dashJs.includes("'240'") && dashJs.includes("'45'") && dashJs.includes("mount.dataset.tvKey"));
   assert.ok(dashJs.includes('an-set-def-tf') && dashJs.includes('sig-gen-tf') && dashJs.includes('bt-tf') && dashJs.includes('sc-tf'));
   assert.ok(admJs.includes('12H') && admJs.includes('45M') && admJs.includes('adm-gen-tf'));
-  assert.ok(dashHtml.includes('20261215q') && admHtml.includes('20261215q'));
+  assert.ok(dashHtml.includes('20261215r') && admHtml.includes('20261215r'));
 });
 
 console.log('\n20. Verifying Notification Management, Auto Signal Alerts & Browser Web Push System...');
@@ -651,6 +651,31 @@ check('Customer Notification Center, Admin Broadcasts, Signal Auto-Alerts & Secu
   assert.ok(!dashJs.includes('VAPID_PRIVATE_KEY') && !admJs.includes('VAPID_PRIVATE_KEY') && !dashJs.includes('vapid_private_key'));
   assert.ok(dashJs.includes('enableBrowserPush') && dashJs.includes('disableBrowserPush') && dashJs.includes('push-enable-btn'));
   assert.ok(admHtml.includes('data-view="notifications"') && admJs.includes('renderNotificationsAdmin') && admJs.includes('anf-preview-btn'));
+});
+
+console.log('\n21. Verifying Pro Web Terminal, Demo Trading Engine, Broker Abstraction & Public Redesign...');
+check('Migration 011, BrokerAdapterInterface, InternalDemoBrokerAdapter, DemoTradingService & routes_terminal exist', () => {
+  const mig11 = fs.readFileSync(path.join(root, 'database/migrations/011_demo_trading_terminal_brokers.sql'), 'utf8');
+  const iface = fs.readFileSync(path.join(root, 'services/BrokerAdapterInterface.php'), 'utf8');
+  const adapt = fs.readFileSync(path.join(root, 'services/InternalDemoBrokerAdapter.php'), 'utf8');
+  const dts = fs.readFileSync(path.join(root, 'services/DemoTradingService.php'), 'utf8');
+  const rTerm = fs.readFileSync(path.join(root, 'api/routes_terminal.php'), 'utf8');
+  assert.ok(mig11.includes('trading_accounts') && mig11.includes('trading_orders') && mig11.includes('trading_positions') && mig11.includes('broker_connections') && mig11.includes('account_ledger'));
+  assert.ok(iface.includes('interface BrokerAdapterInterface') && adapt.includes('implements BrokerAdapterInterface'));
+  assert.ok(dts.includes('placeOrder') && dts.includes('evaluateAccountEvents') && dts.includes('finalizePositionClose') && dts.includes('encryptBrokerCredentials'));
+  assert.ok(rTerm.includes("route === 'terminal/workspace'") && rTerm.includes("route === 'terminal/orders'") && rTerm.includes("route === 'terminal/ai-copilot'") && rTerm.includes("route === 'broker-connections'"));
+});
+check('Web Terminal UI, HARSHVIK AI Copilot, Demo Accounts, Live Portfolio Valuation & Price Alert Evaluator exist', () => {
+  const dashHtml = fs.readFileSync(path.join(root, 'dashboard/index.html'), 'utf8');
+  const dashJs = fs.readFileSync(path.join(root, 'assets/js/dashboard.js'), 'utf8');
+  const idxHtml = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
+  const tr = fs.readFileSync(path.join(root, 'api/routes_trading.php'), 'utf8');
+  const ns = fs.readFileSync(path.join(root, 'services/NotificationService.php'), 'utf8');
+  assert.ok(dashHtml.includes('data-view="terminal"') && dashHtml.includes('data-view="demo-accounts"'));
+  assert.ok(dashJs.includes('renderTerminal') && dashJs.includes('renderDemoAccounts') && dashJs.includes('term-ai-run-btn') && dashJs.includes('term-ai-fill-btn'));
+  assert.ok(idxHtml.includes('home-ticker-track') && idxHtml.includes('Open Free Demo Account') && idxHtml.includes('Standard Demo Account'));
+  assert.ok(tr.includes("route === 'public/quotes'") && tr.includes('evaluatePriceAlertsForUser') && tr.includes('live_priced'));
+  assert.ok(ns.includes('evaluatePriceAlertsForUser'));
 });
 
 console.log(`\nALL ${passed} VERIFICATION CHECKS PASSED.`);

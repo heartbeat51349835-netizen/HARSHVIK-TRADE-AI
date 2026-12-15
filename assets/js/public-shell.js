@@ -6,7 +6,7 @@
   const path = window.location.pathname.split('/').pop() || 'index.html';
   const navItems = [
     { href: '/', label: 'Home' },
-    { href: '/platform.html', label: 'Platform' },
+    { href: '/platform.html', label: 'Web Terminal' },
     { href: '/ai-analysis.html', label: 'HARSHVIK AI' },
     { href: '/signals.html', label: 'Trading Signals' },
     { href: '/tools.html', label: 'Trading Tools' },
@@ -31,12 +31,12 @@
             const active = ('/' + path) === item.href || ((path === '' || path === 'index.html') && item.href === '/');
             return `<a href="${item.href}" class="hv-nav-link ${active ? 'active' : ''}">${item.label}</a>`;
           }).join('')}
-          <a href="/register.html" id="hv-mobile-cta" class="hv-nav-link hv-mobile-only">Get Started</a>
+          <a href="/register.html" id="hv-mobile-cta" class="hv-nav-link hv-mobile-only">Open Free Demo</a>
         </nav>
 
         <div class="hv-topbar-actions">
-          <a href="/login.html" id="hv-nav-login" class="btn btn-secondary btn-sm">Login</a>
-          <a href="/register.html" id="hv-nav-cta" class="btn btn-primary btn-sm hv-hide-mobile">Get Started</a>
+          <a href="/login.html" id="hv-nav-login" class="btn btn-secondary btn-sm">Sign In</a>
+          <a href="/register.html" id="hv-nav-cta" class="btn btn-primary btn-sm hv-hide-mobile">Open Free Demo</a>
           <button type="button" class="btn btn-secondary btn-sm hv-mobile-toggle" onclick="document.getElementById('hv-pub-nav').classList.toggle('mobile-open')">Menu</button>
         </div>
       </header>
@@ -54,12 +54,12 @@
             loginBtn.href = res.data.is_admin ? '/admin/' : '/dashboard/';
           }
           if (ctaBtn) {
-            ctaBtn.textContent = 'Chart Intelligence';
-            ctaBtn.href = '/dashboard/#analyzer';
+            ctaBtn.textContent = 'Web Terminal';
+            ctaBtn.href = '/dashboard/#terminal';
           }
           if (mobileCta) {
-            mobileCta.textContent = 'Chart Intelligence';
-            mobileCta.href = '/dashboard/#analyzer';
+            mobileCta.textContent = 'Web Terminal';
+            mobileCta.href = '/dashboard/#terminal';
           }
         }
       })

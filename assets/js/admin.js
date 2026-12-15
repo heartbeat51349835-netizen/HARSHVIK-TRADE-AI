@@ -83,7 +83,7 @@ const HVAdmin = {
         <div class="hv-card hv-card-compact"><div class="hv-micro-label">Registered Customers</div><div class="hv-metric-value">${d.total_customers}</div></div>
         <div class="hv-card hv-card-compact"><div class="hv-micro-label">Active Subscriptions</div><div class="hv-metric-value">${d.active_subscriptions}</div></div>
         <div class="hv-card hv-card-compact"><div class="hv-micro-label">Live Analyses</div><div class="hv-metric-value">${d.total_analyses}</div><div style="font-size:11px; color:var(--text-muted);">Test isolated: ${d.test_analyses_isolated}</div></div>
-        <div class="hv-card hv-card-compact"><div class="hv-micro-label">Verified Revenue</div><div class="hv-metric-value" style="color:var(--bullish);">₹${d.total_revenue_inr}</div><div style="font-size:11px; color:var(--text-muted);">AI API Cost: $${d.total_api_cost_usd}</div></div>
+        <div class="hv-card hv-card-compact"><div class="hv-micro-label">Demo Accounts / Open</div><div class="hv-metric-value">${d.demo_accounts_count ?? 0} / ${d.open_demo_positions ?? 0}</div><div style="font-size:11px; color:var(--text-muted);">Verified Rev: ₹${d.total_revenue_inr}</div></div>
       </div>
 
       <div class="hv-card" style="margin-bottom:18px;">

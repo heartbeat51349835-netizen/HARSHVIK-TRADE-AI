@@ -25,6 +25,9 @@ require_once ROOT_PATH . '/services/SignalEngineService.php';
 require_once ROOT_PATH . '/services/LiveMessagingService.php';
 require_once ROOT_PATH . '/services/WebPushService.php';
 require_once ROOT_PATH . '/services/NotificationService.php';
+require_once ROOT_PATH . '/services/BrokerAdapterInterface.php';
+require_once ROOT_PATH . '/services/InternalDemoBrokerAdapter.php';
+require_once ROOT_PATH . '/services/DemoTradingService.php';
 
 require_once __DIR__ . '/routes_auth.php';
 require_once __DIR__ . '/routes_billing.php';
@@ -32,6 +35,7 @@ require_once __DIR__ . '/routes_ai.php';
 require_once __DIR__ . '/routes_trading.php';
 require_once __DIR__ . '/routes_admin.php';
 require_once __DIR__ . '/routes_webhooks.php';
+require_once __DIR__ . '/routes_terminal.php';
 
 $method = strtoupper($_SERVER['REQUEST_METHOD'] ?? 'GET');
 if ($method === 'OPTIONS') {
@@ -66,6 +70,9 @@ try {
         exit;
     }
     if (handle_webhook_routes($method, $route)) {
+        exit;
+    }
+    if (handle_terminal_routes($method, $route)) {
         exit;
     }
 

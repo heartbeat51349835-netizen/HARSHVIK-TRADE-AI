@@ -18,11 +18,11 @@
   <meta name="twitter:title" content="HARSHVIK AI — Intelligent Trading. Smarter Decisions. | HARSHVIK GROUP" />
   <meta name="twitter:description" content="HARSHVIK AI is an AI-powered trading intelligence platform designed to help traders understand financial markets through chart analysis, market insights, and trading tools." />
   <meta name="twitter:image" content="https://harshvikgroup.com/assets/images/hero-terminal.jpg" />
-  <link rel="icon" type="image/png" sizes="64x64" href="/assets/images/favicon-64.png?v=20261215p" />
-  <link rel="icon" type="image/png" sizes="32x32" href="/assets/images/favicon-32.png?v=20261215p" />
-  <link rel="icon" type="image/svg+xml" href="/assets/images/favicon.svg?v=20261215p" />
-  <link rel="apple-touch-icon" sizes="180x180" href="/assets/images/apple-touch-icon.png?v=20261215p" />
-  <link rel="stylesheet" href="/assets/css/theme.css?v=20261215p" />
+  <link rel="icon" type="image/png" sizes="64x64" href="/assets/images/favicon-64.png?v=20261215r" />
+  <link rel="icon" type="image/png" sizes="32x32" href="/assets/images/favicon-32.png?v=20261215r" />
+  <link rel="icon" type="image/svg+xml" href="/assets/images/favicon.svg?v=20261215r" />
+  <link rel="apple-touch-icon" sizes="180x180" href="/assets/images/apple-touch-icon.png?v=20261215r" />
+  <link rel="stylesheet" href="/assets/css/theme.css?v=20261215r" />
   <script type="application/ld+json">
   {
     "@context": "https://schema.org",
@@ -60,31 +60,105 @@
   <div id="hv-public-header"></div>
 
   <main class="hv-fade-in">
+    <!-- Live Multi-Asset Market Ticker Bar -->
+    <div class="hv-ticker-bar" aria-label="Live Multi-Asset Quotes">
+      <div class="hv-container">
+        <div id="home-ticker-track" class="hv-ticker-track">
+          <span class="hv-ticker-item"><span class="hv-ticker-sym">EUR/USD</span><span class="hv-ticker-px">Loading feed&hellip;</span></span>
+          <span class="hv-ticker-item"><span class="hv-ticker-sym">XAU/USD</span><span class="hv-ticker-px">&mdash;</span></span>
+          <span class="hv-ticker-item"><span class="hv-ticker-sym">BTC/USD</span><span class="hv-ticker-px">&mdash;</span></span>
+          <span class="hv-ticker-item"><span class="hv-ticker-sym">ETH/USD</span><span class="hv-ticker-px">&mdash;</span></span>
+          <span class="hv-ticker-item"><span class="hv-ticker-sym">GBP/USD</span><span class="hv-ticker-px">&mdash;</span></span>
+          <span class="hv-ticker-item"><span class="hv-ticker-sym">USD/JPY</span><span class="hv-ticker-px">&mdash;</span></span>
+        </div>
+      </div>
+    </div>
+
     <!-- 1. Hero Section -->
-    <section style="padding: 64px 0 56px; border-bottom: 1px solid var(--border-subtle);">
+    <section style="padding: 60px 0 54px; border-bottom: 1px solid var(--border-subtle);">
       <div class="hv-container">
         <div class="hv-grid-asymmetric" style="align-items:center; gap:40px;">
           <div>
-            <div class="hv-badge hv-badge-bullish" style="margin-bottom:16px;">HARSHVIK GROUP &bull; Flagship Product: HARSHVIK AI</div>
-            <h1 style="font-size: clamp(34px, 4.6vw, 52px); line-height: 1.08; letter-spacing: -0.03em; margin: 0 0 18px; font-weight: 700;">
+            <div class="hv-badge hv-badge-bullish" style="margin-bottom:16px;">HARSHVIK GROUP &bull; Multi-Asset Trading &amp; HARSHVIK AI</div>
+            <h1 style="font-size: clamp(32px, 4.5vw, 50px); line-height: 1.08; letter-spacing: -0.03em; margin: 0 0 18px; font-weight: 700;">
               HARSHVIK AI &mdash;<br />Intelligent Trading. Smarter Decisions.
             </h1>
             <p style="color:var(--text-secondary); font-size:16px; max-width:580px; margin:0 0 26px; line-height:1.65;">
-              HARSHVIK AI is an AI-powered trading intelligence platform by HARSHVIK GROUP designed to help traders understand financial markets through chart analysis, market insights, technical research, trading tools and educational resources.
+              Trade Forex, Gold, Crypto, and Global Indices in zero-risk Demo Accounts inside our custom Web Terminal &mdash; powered by inline HARSHVIK AI chart intelligence, live signals, and institutional risk tools.
             </p>
             <div style="display:flex; gap:12px; flex-wrap:wrap; margin-bottom:24px;">
-              <a href="/platform.html" class="btn btn-primary btn-lg">Explore Platform</a>
-              <a href="/register.html" class="btn btn-secondary btn-lg">Create Free Account</a>
+              <a href="/register.html" class="btn btn-primary btn-lg">Open Free Demo Account</a>
+              <a href="/dashboard/#terminal" class="btn hv-btn-emerald btn-lg">Launch Web Terminal</a>
             </div>
             <div style="display:flex; gap:20px; flex-wrap:wrap; color:var(--text-muted); font-size:12.5px;">
-              <span>&#10003; Open Platform Access</span>
-              <span>&#10003; Evidence-Based SMC &amp; ICT Analysis</span>
+              <span>&#10003; Instant $10,000 Virtual Demo</span>
+              <span>&#10003; Live Chart &amp; AI Copilot</span>
+              <span>&#10003; Auto-Synced Trading Journal</span>
               <span>&#10003; Verified OTP &amp; Google Login</span>
             </div>
           </div>
 
           <div class="hv-card" style="padding:10px; background:var(--bg-surface);">
-            <img src="/assets/images/hero-terminal.jpg" alt="HARSHVIK GROUP Trading Intelligence Terminal" style="border-radius:8px; width:100%;" />
+            <img src="/assets/images/hero-terminal.jpg" alt="HARSHVIK GROUP Multi-Asset Web Terminal" style="border-radius:8px; width:100%;" />
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 1B. Accounts & Execution Ecosystem Showcase -->
+    <section style="padding: 52px 0; border-bottom: 1px solid var(--border-subtle);">
+      <div class="hv-container">
+        <div class="hv-flex-between" style="margin-bottom:24px; flex-wrap:wrap; gap:12px;">
+          <div>
+            <div class="hv-micro-label" style="margin-bottom:4px;">Account Modes &amp; Terminal</div>
+            <h2 style="margin:0; font-size:28px; letter-spacing:-0.02em;">Built for Precision Practice &amp; Future Live Execution</h2>
+          </div>
+          <a href="/platform.html" class="btn btn-secondary btn-sm">Explore Full Platform &rarr;</a>
+        </div>
+        <div class="hv-grid-3" style="gap:18px;">
+          <div class="hv-card hv-account-card">
+            <div>
+              <span class="hv-badge hv-badge-bullish" style="margin-bottom:10px;">Active Now</span>
+              <h3 style="margin:0 0 8px; font-size:19px;">Standard Demo Account</h3>
+              <p style="margin:0 0 14px; font-size:13px; color:var(--text-secondary);">Practice Forex, Gold, Crypto, and Indices with risk-free simulated funds, instant reset/top-up, and live equity/margin tracking.</p>
+              <ul class="hv-spec-list">
+                <li><span>Virtual Starting Capital</span><strong>$10,000 USD</strong></li>
+                <li><span>Selectable Leverage</span><strong>1:50 &ndash; 1:500</strong></li>
+                <li><span>Order Types</span><strong>Market, Limit, Stop</strong></li>
+                <li><span>Journal &amp; Portfolio Sync</span><strong>Automatic</strong></li>
+              </ul>
+            </div>
+            <a href="/register.html" class="btn btn-primary btn-sm" style="text-align:center;">Create Demo Account</a>
+          </div>
+
+          <div class="hv-card hv-account-card" style="border-color:var(--border-strong);">
+            <div>
+              <span class="hv-badge hv-badge-info" style="margin-bottom:10px;">Flagship Workspace</span>
+              <h3 style="margin:0 0 8px; font-size:19px;">Web Terminal + HARSHVIK AI</h3>
+              <p style="margin:0 0 14px; font-size:13px; color:var(--text-secondary);">Full-screen multi-timeframe charting paired with one-click order sizing and inline AI structural analysis before every trade.</p>
+              <ul class="hv-spec-list">
+                <li><span>Custom Intervals</span><strong>1M &ndash; 1MN (15 TFs)</strong></li>
+                <li><span>AI Structural Scan</span><strong>BOS, CHoCH, OB, FVG</strong></li>
+                <li><span>Vision Chart Upload</span><strong>PNG / JPG / WEBP</strong></li>
+                <li><span>Risk Guards</span><strong>SL/TP + Margin Check</strong></li>
+              </ul>
+            </div>
+            <a href="/dashboard/#terminal" class="btn hv-btn-emerald btn-sm" style="text-align:center;">Open Web Terminal</a>
+          </div>
+
+          <div class="hv-card hv-account-card">
+            <div>
+              <span class="hv-badge" style="margin-bottom:10px;">Broker Adapter Architecture</span>
+              <h3 style="margin:0 0 8px; font-size:19px;">Future Live Broker Connect</h3>
+              <p style="margin:0 0 14px; font-size:13px; color:var(--text-secondary);">Modular broker abstraction ready to link authorized external trading accounts (MT5, cTrader, OANDA, Indian Brokers) when enabled.</p>
+              <ul class="hv-spec-list">
+                <li><span>Connection Vault</span><strong>AES-256-GCM Encrypted</strong></li>
+                <li><span>Account Isolation</span><strong>Strict Demo vs Live</strong></li>
+                <li><span>Execution Guard</span><strong>Manual Confirmation</strong></li>
+                <li><span>Audit Ledger</span><strong>Full Order Trail</strong></li>
+              </ul>
+            </div>
+            <a href="/platform.html" class="btn btn-secondary btn-sm" style="text-align:center;">View Architecture</a>
           </div>
         </div>
       </div>
@@ -322,7 +396,25 @@
   </main>
 
   <div id="hv-public-footer"></div>
-  <script src="/assets/js/public-shell.js?v=20261215p"></script>
+  <script src="/assets/js/public-shell.js?v=20261215r"></script>
+  <script>
+    (function () {
+      const esc = (s) => String(s ?? '').replace(/[&<>"']/g, m => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[m]));
+      fetch('/api/public/quotes')
+        .then(r => r.ok ? r.json() : null)
+        .then(res => {
+          const track = document.getElementById('home-ticker-track');
+          if (!track || !res || !res.success || !res.data || !Array.isArray(res.data.quotes) || !res.data.quotes.length) return;
+          track.innerHTML = res.data.quotes.map(q => {
+            const pct = Number(q.percent_change ?? 0);
+            const cls = pct >= 0 ? 'up' : 'down';
+            const sign = pct >= 0 ? '+' : '';
+            return `<span class="hv-ticker-item"><span class="hv-ticker-sym">${esc(q.symbol)}</span><span class="hv-ticker-px">${esc(q.price)}</span><span class="hv-ticker-chg ${cls}">${sign}${pct.toFixed(2)}%</span></span>`;
+          }).join('');
+        })
+        .catch(() => {});
+    })();
+  </script>
   <script>
     fetch('/api/public/signals?limit=3')
       .then(r => r.ok ? r.json() : null)
