@@ -602,16 +602,18 @@ check('Backend MarketDataService, SchemaHelper, SignalEngine & Migration 009 sup
   assert.ok(sig.includes("'45M'") && sig.includes("'12H'") && sig.includes("'MN'"));
   assert.ok(schema.includes('ensureTimeframesCatalog'));
 });
-check('Frontend Dashboard & Admin support custom 15-timeframe selection, default preference & isolated charts', () => {
+check('Frontend Dashboard & Admin support single clean 15-timeframe dropdown per chart without duplicate buttons', () => {
   const dashJs = fs.readFileSync(path.join(root, 'assets/js/dashboard.js'), 'utf8');
   const admJs = fs.readFileSync(path.join(root, 'assets/js/admin.js'), 'utf8');
   const dashHtml = fs.readFileSync(path.join(root, 'dashboard/index.html'), 'utf8');
   const admHtml = fs.readFileSync(path.join(root, 'admin/index.html'), 'utf8');
-  assert.ok(dashJs.includes('SUPPORTED_TIMEFRAMES') && dashJs.includes('getPreferredDefaultTimeframe') && dashJs.includes('setPreferredDefaultTimeframe'));
+  assert.ok(dashJs.includes('SUPPORTED_TIMEFRAMES') && dashJs.includes('getPreferredDefaultTimeframe') && dashJs.includes('formatTimeframeDisplay'));
+  assert.ok(dashJs.includes("'1D'") && dashJs.includes("'1W'") && dashJs.includes("'1MN'"));
+  assert.ok(!dashJs.includes('data-tv-tf') && !dashJs.includes('quickTfs'), 'Duplicate quick timeframe buttons must be removed');
   assert.ok(dashJs.includes("'720'") && dashJs.includes("'240'") && dashJs.includes("'45'") && dashJs.includes("mount.dataset.tvKey"));
   assert.ok(dashJs.includes('an-set-def-tf') && dashJs.includes('sig-gen-tf') && dashJs.includes('bt-tf') && dashJs.includes('sc-tf'));
   assert.ok(admJs.includes('12H') && admJs.includes('45M') && admJs.includes('adm-gen-tf'));
-  assert.ok(dashHtml.includes('20261215m') && admHtml.includes('20261215m'));
+  assert.ok(dashHtml.includes('20261215n') && admHtml.includes('20261215m'));
 });
 
 console.log(`\nALL ${passed} VERIFICATION CHECKS PASSED.`);

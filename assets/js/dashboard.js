@@ -35,10 +35,16 @@ const HVDash = {
     return valid ? saved : fallback;
   },
 
+  formatTimeframeDisplay(tfCode) {
+    const up = String(tfCode || '1H').toUpperCase().trim();
+    const alias = { D1: '1D', W1: '1W', MN: '1MN' };
+    return alias[up] || up;
+  },
+
   setPreferredDefaultTimeframe(tfCode) {
     const up = String(tfCode || '1H').toUpperCase().trim();
     localStorage.setItem('hv_default_timeframe', up);
-    HVApi.toast(`Default timeframe saved: ${up}`, 'success');
+    HVApi.toast(`Default timeframe saved: ${this.formatTimeframeDisplay(up)}`, 'success');
   },
 
   buildTimeframeOptionsHtml(selectedTf = '1H', includeAll = false) {
@@ -46,7 +52,8 @@ const HVDash = {
     const list = this.getTimeframeCatalog();
     const opts = includeAll ? ['<option value="ALL">All Timeframes</option>'] : [];
     for (const t of list) {
-      opts.push(`<option value="${HVApi.escapeHtml(t.tf_code)}" ${t.tf_code === upSel ? 'selected' : ''}>${HVApi.escapeHtml(t.tf_code)} — ${HVApi.escapeHtml(t.tf_label)}</option>`);
+      const codeDisp = this.formatTimeframeDisplay(t.tf_code);
+      opts.push(`<option value="${HVApi.escapeHtml(t.tf_code)}" ${t.tf_code === upSel ? 'selected' : ''}>${HVApi.escapeHtml(codeDisp)} — ${HVApi.escapeHtml(t.tf_label)}</option>`);
     }
     return opts.join('');
   },
@@ -62,6 +69,7 @@ const HVDash = {
     currentView: 'overview',
     activeReport: null,
     activeThreadUuid: '',
+    tvSelections: {},
   },
 
   async init() {
@@ -872,9 +880,10 @@ const HVDash = {
       <!-- Dedicated Live Market Chart Section (Official Free TradingView Advanced Chart Widget) -->
       ${this.renderTradingViewSection({
         prefix: 'tv',
-        subtitle: 'Search any symbol, adjust timeframes, apply indicators, use drawing tools, or open fullscreen directly below.',
-        defaultSymbol: 'BTCUSD',
-        footerNote: 'Interactive chart powered by official free TradingView widget &bull; Syncs with your selected instrument &amp; timeframe below.',
+        subtitle: 'Search any symbol, choose any custom interval, apply indicators, or open fullscreen directly below.',
+        defaultSymbol: this.state.tvSelections?.tv?.symbol || (markets[0]?.instruments?.[0] || 'EURUSD'),
+        defaultTf: this.state.tvSelections?.tv?.tf || this.getPreferredDefaultTimeframe('1H'),
+        footerNote: 'Interactive chart powered by official free TradingView widget &bull; Syncs with your selected instrument &amp; timeframe.',
       })}
 
       <div class="hv-card" style="margin-bottom:20px;">
@@ -898,7 +907,7 @@ const HVDash = {
                 <button type="button" id="an-set-def-tf" class="btn btn-ghost btn-sm" style="padding:1px 6px; font-size:11px;">Set Default</button>
               </div>
               <select id="an-tf" class="hv-select">
-                ${this.buildTimeframeOptionsHtml(this.getPreferredDefaultTimeframe('1H'))}
+                ${this.buildTimeframeOptionsHtml(this.state.tvSelections?.tv?.tf || this.getPreferredDefaultTimeframe('1H'))}
               </select>
             </div>
           </div>
@@ -952,27 +961,35 @@ const HVDash = {
     const iInput = document.getElementById('an-instrument');
     const tfSel = document.getElementById('an-tf');
     const iList = document.getElementById('an-instrument-list');
-    const syncInstruments = () => {
+    const savedAn = this.state.tvSelections?.tv || {};
+    if (savedAn.market && markets.some(m => m.market_code === savedAn.market)) {
+      mSel.value = savedAn.market;
+    }
+    const syncInstruments = (preserveCurrent = false) => {
       const m = markets.find(x => x.market_code === mSel.value);
       const list = m && Array.isArray(m.instruments) && m.instruments.length ? m.instruments : ['EURUSD'];
       iList.innerHTML = list.map(inst => `<option value="${HVApi.escapeHtml(inst)}"></option>`).join('');
-      iInput.value = list[0];
+      if (!preserveCurrent || !iInput.value.trim()) {
+        iInput.value = (preserveCurrent && savedAn.symbol) ? savedAn.symbol : list[0];
+      }
     };
+    syncInstruments(Boolean(savedAn.symbol));
     const tvCtrl = this.bindTradingViewSection({
       prefix: 'tv',
       instrumentInput: iInput,
       timeframeSelect: tfSel,
-      defaultSymbol: 'BTCUSD',
-      defaultTf: tfSel.value || this.getPreferredDefaultTimeframe('1H'),
+      syncExternalTfSelect: true,
+      defaultSymbol: savedAn.symbol || iInput.value || 'EURUSD',
+      defaultTf: savedAn.tf || tfSel.value || this.getPreferredDefaultTimeframe('1H'),
     });
     document.getElementById('an-set-def-tf')?.addEventListener('click', () => {
       this.setPreferredDefaultTimeframe(tfSel.value);
     });
     mSel.addEventListener('change', () => {
-      syncInstruments();
+      syncInstruments(false);
+      this.state.tvSelections.tv = { ...(this.state.tvSelections.tv || {}), market: mSel.value, symbol: iInput.value, tf: tfSel.value };
       tvCtrl.refreshChart(iInput.value, tfSel.value);
     });
-    syncInstruments();
 
     const fileInput = document.getElementById('an-file');
     const previewWrap = document.getElementById('an-preview-wrap');
@@ -1144,8 +1161,11 @@ const HVDash = {
       '8H': '480',
       '12H': '720',
       D1: 'D',
+      '1D': 'D',
       W1: 'W',
+      '1W': 'W',
       MN: 'M',
+      '1MN': 'M',
     };
     return map[String(tfCode || '1H').toUpperCase()] || '60';
   },
@@ -1153,11 +1173,11 @@ const HVDash = {
   renderTradingViewSection(opts = {}) {
     const prefix = opts.prefix || 'tv';
     const subtitle = opts.subtitle || 'Search any symbol, choose any custom timeframe, apply indicators, use drawing tools, or open fullscreen directly below.';
-    const defaultSymbol = opts.defaultSymbol || 'BTCUSD';
-    const defaultTf = opts.defaultTf || this.getPreferredDefaultTimeframe('1H');
+    const saved = this.state.tvSelections?.[prefix] || {};
+    const defaultSymbol = saved.symbol || opts.defaultSymbol || 'BTCUSD';
+    const defaultTf = saved.tf || opts.defaultTf || this.getPreferredDefaultTimeframe('1H');
     const footerNote = opts.footerNote || 'Interactive chart powered by official free TradingView widget &bull; Syncs with your selected instrument &amp; timeframe.';
     const symbols = ['BTCUSD', 'ETHUSD', 'XAUUSD', 'EURUSD', 'NIFTY 50'];
-    const quickTfs = ['15M', '1H', '4H', 'D1', 'W1'];
 
     return `
       <section class="fv-section-card" id="${prefix}-section-card" style="margin-bottom:20px;">
@@ -1167,26 +1187,24 @@ const HVDash = {
             <div style="font-size:12px; color:var(--text-muted); margin-top:2px;">${subtitle}</div>
           </div>
           <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
-            ${symbols.map(sym => `
-              <button type="button" class="fv-tv-chip ${sym === defaultSymbol ? 'active' : ''}" data-tv-sym="${sym}">${sym}</button>
-            `).join('')}
             <button type="button" id="${prefix}-fullscreen-btn" class="btn btn-secondary btn-sm" title="Fullscreen Live Chart">Fullscreen</button>
             <button type="button" id="${prefix}-toggle-btn" class="btn btn-ghost btn-sm">Hide Chart</button>
           </div>
         </div>
-        <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center; justify-content:space-between; margin-bottom:10px; padding:8px 10px; background:var(--bg-canvas); border:1px solid var(--border-subtle); border-radius:6px;">
+        <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:center; justify-content:space-between; margin-bottom:10px; padding:8px 10px; background:var(--bg-canvas); border:1px solid var(--border-subtle); border-radius:6px;">
+          <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
+            <span class="hv-micro-label" style="margin:0 4px 0 0;">Instrument:</span>
+            ${symbols.map(sym => `
+              <button type="button" class="fv-tv-chip ${sym === defaultSymbol ? 'active' : ''}" data-tv-sym="${sym}">${sym}</button>
+            `).join('')}
+          </div>
           <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
             <label class="hv-micro-label" for="${prefix}-tf-select" style="margin:0;">Timeframe:</label>
             <select id="${prefix}-tf-select" class="hv-select" style="width:170px; padding:5px 8px; font-size:12.5px;">
               ${this.buildTimeframeOptionsHtml(defaultTf)}
             </select>
-            <span id="${prefix}-tf-pill" class="hv-badge hv-badge-info" style="font-size:11.5px;">Active: ${HVApi.escapeHtml(defaultTf)}</span>
-          </div>
-          <div style="display:flex; gap:5px; flex-wrap:wrap; align-items:center;">
-            ${quickTfs.map(tf => `
-              <button type="button" class="fv-tv-chip ${tf === defaultTf ? 'active' : ''}" data-tv-tf="${tf}">${tf}</button>
-            `).join('')}
-            <button type="button" id="${prefix}-tf-default-btn" class="btn btn-ghost btn-sm" style="font-size:11px; padding:3px 8px;" title="Save as default timeframe">Set Default</button>
+            <span id="${prefix}-tf-pill" class="hv-badge hv-badge-info" style="font-size:11.5px;">Active: ${HVApi.escapeHtml(this.formatTimeframeDisplay(defaultTf))}</span>
+            <button type="button" id="${prefix}-tf-default-btn" class="btn btn-ghost btn-sm" style="font-size:11px; padding:4px 8px;" title="Save as default timeframe">Set Default</button>
           </div>
         </div>
         <div id="${prefix}-chart-body">
@@ -1209,23 +1227,29 @@ const HVDash = {
     const tfSel = opts.timeframeSelect;
     const widgetTfSel = document.getElementById(`${prefix}-tf-select`);
     const tfPill = document.getElementById(`${prefix}-tf-pill`);
-    let activeSym = opts.defaultSymbol || 'BTCUSD';
-    let activeTf = opts.defaultTf || (widgetTfSel?.value || tfSel?.value || '1H');
+    const saved = this.state.tvSelections?.[prefix] || {};
+    let activeSym = saved.symbol || opts.defaultSymbol || 'BTCUSD';
+    let activeTf = saved.tf || opts.defaultTf || (widgetTfSel?.value || tfSel?.value || '1H');
 
     const syncChips = (sym, tf) => {
       const upperSym = String(sym || '').trim().toUpperCase();
       const upperTf = String(tf || '').trim().toUpperCase();
       if (widgetTfSel && widgetTfSel.value !== upperTf) widgetTfSel.value = upperTf;
       if (opts.syncExternalTfSelect && tfSel && tfSel.value !== upperTf) tfSel.value = upperTf;
-      if (tfPill) tfPill.textContent = `Active: ${upperTf}`;
+      if (tfPill) tfPill.textContent = `Active: ${this.formatTimeframeDisplay(upperTf)}`;
       if (!section) return;
       section.querySelectorAll('[data-tv-sym]').forEach(c => c.classList.toggle('active', c.dataset.tvSym === upperSym));
-      section.querySelectorAll('[data-tv-tf]').forEach(c => c.classList.toggle('active', c.dataset.tvTf === upperTf));
     };
 
     const refreshChart = (sym, tf) => {
       activeSym = sym || activeSym;
       activeTf = tf || activeTf;
+      this.state.tvSelections = this.state.tvSelections || {};
+      this.state.tvSelections[prefix] = {
+        ...(this.state.tvSelections[prefix] || {}),
+        symbol: activeSym,
+        tf: activeTf,
+      };
       syncChips(activeSym, activeTf);
       this.mountTradingViewChart(activeSym, activeTf, { mountId, extLinkId });
     };
@@ -1235,13 +1259,6 @@ const HVDash = {
         const sym = chip.dataset.tvSym || 'BTCUSD';
         if (iInput) iInput.value = sym;
         refreshChart(sym, activeTf);
-      });
-    });
-
-    section?.querySelectorAll('[data-tv-tf]').forEach(chip => {
-      chip.addEventListener('click', () => {
-        const tf = chip.dataset.tvTf || 'D1';
-        refreshChart(iInput?.value.trim() || activeSym, tf);
       });
     });
 
@@ -1767,8 +1784,8 @@ const HVDash = {
           <p style="color:var(--text-secondary); margin:0; font-size:13.5px;">Upload 2 to 5 screenshots across any custom timeframes (1M to Monthly). Each timeframe is analyzed independently before synthesizing directional alignment.</p>
         </div>
         <div class="hv-tabs">
-          <button type="button" class="hv-tab active" id="mtf-pre-intraday">Intraday (D1/4H/1H/15M)</button>
-          <button type="button" class="hv-tab" id="mtf-pre-swing">Swing (MN/W1/D1/4H)</button>
+          <button type="button" class="hv-tab active" id="mtf-pre-intraday">Intraday (1D/4H/1H/15M)</button>
+          <button type="button" class="hv-tab" id="mtf-pre-swing">Swing (1MN/1W/1D/4H)</button>
         </div>
       </div>
       ${this.renderEntitlementBanner('multi_timeframe_analysis')}
@@ -1777,8 +1794,8 @@ const HVDash = {
       ${this.renderTradingViewSection({
         prefix: 'mtf-tv',
         subtitle: 'Inspect any custom timeframe interactively with live symbol search, indicators, and drawing tools.',
-        defaultSymbol: 'EURUSD',
-        defaultTf: this.getPreferredDefaultTimeframe('D1'),
+        defaultSymbol: this.state.tvSelections?.['mtf-tv']?.symbol || 'EURUSD',
+        defaultTf: this.state.tvSelections?.['mtf-tv']?.tf || this.getPreferredDefaultTimeframe('D1'),
         footerNote: 'Interactive chart powered by official free TradingView widget &bull; Independent timeframe inspection without altering other workspace charts.',
       })}
 
@@ -1811,29 +1828,36 @@ const HVDash = {
     const mtfInstInput = document.getElementById('mtf-inst');
     const mtfInstList = document.getElementById('mtf-inst-list');
     const mtfFirstTf = document.querySelector('#mtf-rows .mtf-tf');
+    const savedMtf = this.state.tvSelections?.['mtf-tv'] || {};
+    if (savedMtf.market && markets.some(m => m.market_code === savedMtf.market)) {
+      mtfMarketSel.value = savedMtf.market;
+    }
 
-    const syncMtfInstruments = () => {
+    const syncMtfInstruments = (preserveCurrent = false) => {
       const m = markets.find(x => x.market_code === mtfMarketSel.value);
       const list = m && Array.isArray(m.instruments) && m.instruments.length ? m.instruments : ['EURUSD'];
       if (mtfInstList) {
         mtfInstList.innerHTML = list.map(inst => `<option value="${HVApi.escapeHtml(inst)}"></option>`).join('');
       }
-      mtfInstInput.value = list[0];
+      if (!preserveCurrent || !mtfInstInput.value.trim()) {
+        mtfInstInput.value = (preserveCurrent && savedMtf.symbol) ? savedMtf.symbol : list[0];
+      }
     };
 
-    syncMtfInstruments();
+    syncMtfInstruments(Boolean(savedMtf.symbol));
     const mtfTvCtrl = this.bindTradingViewSection({
       prefix: 'mtf-tv',
       instrumentInput: mtfInstInput,
       timeframeSelect: mtfFirstTf,
       syncExternalTfSelect: false,
-      defaultSymbol: mtfInstInput.value || 'EURUSD',
-      defaultTf: mtfFirstTf?.value || this.getPreferredDefaultTimeframe('D1'),
+      defaultSymbol: savedMtf.symbol || mtfInstInput.value || 'EURUSD',
+      defaultTf: savedMtf.tf || mtfFirstTf?.value || this.getPreferredDefaultTimeframe('D1'),
     });
 
     mtfMarketSel.addEventListener('change', () => {
-      syncMtfInstruments();
-      mtfTvCtrl.refreshChart(mtfInstInput.value, mtfFirstTf?.value || 'D1');
+      syncMtfInstruments(false);
+      this.state.tvSelections['mtf-tv'] = { ...(this.state.tvSelections['mtf-tv'] || {}), market: mtfMarketSel.value, symbol: mtfInstInput.value, tf: document.getElementById('mtf-tv-tf-select')?.value || 'D1' };
+      mtfTvCtrl.refreshChart(mtfInstInput.value, document.getElementById('mtf-tv-tf-select')?.value || mtfFirstTf?.value || 'D1');
     });
 
     const applyPreset = (arr, btnId) => {
