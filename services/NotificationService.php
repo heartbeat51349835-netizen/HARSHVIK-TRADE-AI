@@ -67,13 +67,13 @@ class NotificationService
 
         // Resolve target active users
         if ($targetType === 'selected') {
-            $targetUser = Database::fetchOne("SELECT id FROM users WHERE id = ? AND status = 'active' LIMIT 1", [$targetUserId]);
+            $targetUser = Database::fetchOne("SELECT id FROM users WHERE id = ? AND account_status = 'active' LIMIT 1", [$targetUserId]);
             if ($targetUser === null) {
                 throw new InvalidArgumentException('Selected user account was not found or is suspended.');
             }
             $userIds = [(int)$targetUser['id']];
         } else {
-            $rows = Database::fetchAll("SELECT id FROM users WHERE status = 'active' ORDER BY id ASC");
+            $rows = Database::fetchAll("SELECT id FROM users WHERE account_status = 'active' ORDER BY id ASC");
             $userIds = array_map(static fn(array $r): int => (int)$r['id'], $rows);
         }
 

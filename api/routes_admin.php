@@ -1167,7 +1167,7 @@ function handle_admin_routes(string $method, string $route): bool
         ) ?: [];
         $activeSubs = (int)(Database::fetchOne('SELECT COUNT(*) AS c FROM push_subscriptions WHERE is_active = 1')['c'] ?? 0);
         $pendingQueue = (int)(Database::fetchOne("SELECT COUNT(*) AS c FROM push_delivery_queue WHERE status = 'pending' OR (status = 'failed' AND attempts < max_attempts)")['c'] ?? 0);
-        $activeUsers = (int)(Database::fetchOne("SELECT COUNT(*) AS c FROM users WHERE status = 'active'")['c'] ?? 0);
+        $activeUsers = (int)(Database::fetchOne("SELECT COUNT(*) AS c FROM users WHERE account_status = 'active'")['c'] ?? 0);
         $recentFailures = Database::fetchAll(
             "SELECT q.id, q.campaign_id, q.user_id, q.status, q.attempts, q.http_status, q.error_message, q.created_at
              FROM push_delivery_queue q
@@ -1198,13 +1198,13 @@ function handle_admin_routes(string $method, string $route): bool
             $users = Database::fetchAll(
                 "SELECT id, full_name, email, phone_e164
                  FROM users
-                 WHERE status = 'active' AND (full_name LIKE ? OR email LIKE ? OR phone_e164 LIKE ? OR CAST(id AS CHAR) = ?)
+                 WHERE account_status = 'active' AND (full_name LIKE ? OR email LIKE ? OR phone_e164 LIKE ? OR CAST(id AS CHAR) = ?)
                  ORDER BY id DESC LIMIT 30",
                 [$like, $like, $like, $q]
             );
         } else {
             $users = Database::fetchAll(
-                "SELECT id, full_name, email, phone_e164 FROM users WHERE status = 'active' ORDER BY id DESC LIMIT 30"
+                "SELECT id, full_name, email, phone_e164 FROM users WHERE account_status = 'active' ORDER BY id DESC LIMIT 30"
             );
         }
         Response::success($users);
