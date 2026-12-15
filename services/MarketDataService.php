@@ -47,6 +47,38 @@ class MarketDataService
         'SPX500' => ['market' => 'US_EQUITIES', 'yahoo' => '^GSPC', 'label' => 'S&P 500'],
     ];
 
+    /**
+     * Complete 15-timeframe catalog supported consistently across TradingView & Market Engine.
+     */
+    public const SUPPORTED_TIMEFRAMES = [
+        ['tf_code' => '1M',  'tf_label' => '1 Minute',   'tf_minutes' => 1,     'tv' => '1'],
+        ['tf_code' => '3M',  'tf_label' => '3 Minutes',  'tf_minutes' => 3,     'tv' => '3'],
+        ['tf_code' => '5M',  'tf_label' => '5 Minutes',  'tf_minutes' => 5,     'tv' => '5'],
+        ['tf_code' => '15M', 'tf_label' => '15 Minutes', 'tf_minutes' => 15,    'tv' => '15'],
+        ['tf_code' => '30M', 'tf_label' => '30 Minutes', 'tf_minutes' => 30,    'tv' => '30'],
+        ['tf_code' => '45M', 'tf_label' => '45 Minutes', 'tf_minutes' => 45,    'tv' => '45'],
+        ['tf_code' => '1H',  'tf_label' => '1 Hour',     'tf_minutes' => 60,    'tv' => '60'],
+        ['tf_code' => '2H',  'tf_label' => '2 Hours',    'tf_minutes' => 120,   'tv' => '120'],
+        ['tf_code' => '4H',  'tf_label' => '4 Hours',    'tf_minutes' => 240,   'tv' => '240'],
+        ['tf_code' => '6H',  'tf_label' => '6 Hours',    'tf_minutes' => 360,   'tv' => '360'],
+        ['tf_code' => '8H',  'tf_label' => '8 Hours',    'tf_minutes' => 480,   'tv' => '480'],
+        ['tf_code' => '12H', 'tf_label' => '12 Hours',   'tf_minutes' => 720,   'tv' => '720'],
+        ['tf_code' => 'D1',  'tf_label' => '1 Day',      'tf_minutes' => 1440,  'tv' => 'D'],
+        ['tf_code' => 'W1',  'tf_label' => '1 Week',     'tf_minutes' => 10080, 'tv' => 'W'],
+        ['tf_code' => 'MN',  'tf_label' => '1 Month',    'tf_minutes' => 43200, 'tv' => 'M'],
+    ];
+
+    public static function isSupportedTimeframe(string $tfCode): bool
+    {
+        $up = strtoupper(trim($tfCode));
+        foreach (self::SUPPORTED_TIMEFRAMES as $t) {
+            if ($t['tf_code'] === $up) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     public static function getSupportedInstruments(): array
     {
         return [
@@ -107,6 +139,9 @@ class MarketDataService
 
         $symKey = self::normalizeSymbolKey($instrument);
         $tfNorm = strtoupper(trim($timeframe ?: '1H'));
+        if (!self::isSupportedTimeframe($tfNorm)) {
+            return self::unavailableCandles($instrument, $tfNorm, "Unsupported timeframe '{$tfNorm}'. Select a supported interval from 1M to MN.");
+        }
         $limit = max(20, min(200, $limit));
 
         $cacheKey = 'md_candles_' . preg_replace('/[^a-zA-Z0-9_]/', '_', $mode . '_' . $symKey . '_' . $tfNorm);
@@ -378,16 +413,27 @@ class MarketDataService
 
     private static function fetchTwelveDataCandles(string $symKey, string $tfNorm, int $limit, string $apiKey): ?array
     {
-        $tdInterval = match ($tfNorm) {
-            '5M' => '5min',
-            '15M' => '15min',
-            '30M' => '30min',
-            '1H' => '1h',
-            '4H' => '4h',
-            'D1' => '1day',
-            'W1' => '1week',
-            default => '1h',
+        [$tdInterval, $bucketSec, $fetchMult] = match ($tfNorm) {
+            '1M' => ['1min', 0, 1],
+            '3M' => ['1min', 180, 3],
+            '5M' => ['5min', 0, 1],
+            '15M' => ['15min', 0, 1],
+            '30M' => ['30min', 0, 1],
+            '45M' => ['45min', 0, 1],
+            '1H' => ['1h', 0, 1],
+            '2H' => ['2h', 0, 1],
+            '4H' => ['4h', 0, 1],
+            '6H' => ['1h', 21600, 6],
+            '8H' => ['8h', 0, 1],
+            '12H' => ['1h', 43200, 12],
+            'D1' => ['1day', 0, 1],
+            'W1' => ['1week', 0, 1],
+            'MN' => ['1month', 0, 1],
+            default => [null, 0, 1],
         };
+        if ($tdInterval === null) {
+            return null;
+        }
         $tdSym = match ($symKey) {
             'XAUUSD', 'GOLD' => 'XAU/USD',
             'XAGUSD' => 'XAG/USD',
@@ -404,7 +450,7 @@ class MarketDataService
         $url = 'https://api.twelvedata.com/time_series?' . http_build_query([
             'symbol' => $tdSym,
             'interval' => $tdInterval,
-            'outputsize' => $limit,
+            'outputsize' => min(500, $limit * $fetchMult),
             'timezone' => 'UTC',
             'apikey' => $apiKey,
         ]);
@@ -431,21 +477,36 @@ class MarketDataService
                 'volume' => isset($row['volume']) ? (float)$row['volume'] : 0.0,
             ];
         }
+        if ($bucketSec > 0) {
+            $candles = self::resampleCandlesByBucket($candles, $bucketSec);
+        }
+        $candles = array_slice($candles, -$limit);
         return self::buildLiveCandleResult($symKey, $tdSym, $tfNorm, 'Twelve Data (API Feed)', $candles);
     }
 
     private static function fetchKrakenCandles(string $symKey, string $pair, string $tfNorm, int $limit): ?array
     {
-        $interval = match ($tfNorm) {
-            '5M' => 5,
-            '15M' => 15,
-            '30M' => 30,
-            '1H' => 60,
-            '4H' => 240,
-            'D1' => 1440,
-            'W1' => 10080,
-            default => 60,
+        [$interval, $bucketSec, $monthly] = match ($tfNorm) {
+            '1M' => [1, 0, false],
+            '3M' => [1, 180, false],
+            '5M' => [5, 0, false],
+            '15M' => [15, 0, false],
+            '30M' => [30, 0, false],
+            '45M' => [15, 2700, false],
+            '1H' => [60, 0, false],
+            '2H' => [60, 7200, false],
+            '4H' => [240, 0, false],
+            '6H' => [60, 21600, false],
+            '8H' => [60, 28800, false],
+            '12H' => [60, 43200, false],
+            'D1' => [1440, 0, false],
+            'W1' => [10080, 0, false],
+            'MN' => [1440, 0, true],
+            default => [0, 0, false],
         };
+        if ($interval <= 0) {
+            return null;
+        }
         $url = 'https://api.kraken.com/0/public/OHLC?pair=' . rawurlencode($pair) . '&interval=' . $interval;
         $resp = self::httpGet($url);
         if (!$resp['ok']) {
@@ -467,9 +528,8 @@ class MarketDataService
         if (!is_array($rows) || count($rows) < 20) {
             return null;
         }
-        $slice = array_slice($rows, -$limit);
         $candles = [];
-        foreach ($slice as $r) {
+        foreach ($rows as $r) {
             if (!is_array($r) || count($r) < 5) {
                 continue;
             }
@@ -482,21 +542,38 @@ class MarketDataService
                 'volume' => isset($r[6]) ? (float)$r[6] : 0.0,
             ];
         }
+        if ($monthly) {
+            $candles = self::resampleCandlesMonthly($candles);
+        } elseif ($bucketSec > 0) {
+            $candles = self::resampleCandlesByBucket($candles, $bucketSec);
+        }
+        $candles = array_slice($candles, -$limit);
         return self::buildLiveCandleResult($symKey, $resolvedPair, $tfNorm, "Kraken Public REST ({$resolvedPair})", $candles);
     }
 
     private static function fetchYahooCandles(string $symKey, string $yahooSym, string $tfNorm, int $limit): ?array
     {
-        [$interval, $range] = match ($tfNorm) {
-            '5M' => ['5m', '5d'],
-            '15M' => ['15m', '5d'],
-            '30M' => ['30m', '1mo'],
-            '1H' => ['1h', '1mo'],
-            '4H' => ['1h', '3mo'],
-            'D1' => ['1d', '1y'],
-            'W1' => ['1wk', '2y'],
-            default => ['1h', '1mo'],
+        [$interval, $range, $bucketSec] = match ($tfNorm) {
+            '1M' => ['1m', '5d', 0],
+            '3M' => ['1m', '5d', 180],
+            '5M' => ['5m', '5d', 0],
+            '15M' => ['15m', '1mo', 0],
+            '30M' => ['30m', '1mo', 0],
+            '45M' => ['15m', '1mo', 2700],
+            '1H' => ['1h', '1mo', 0],
+            '2H' => ['1h', '3mo', 7200],
+            '4H' => ['1h', '6mo', 14400],
+            '6H' => ['1h', '6mo', 21600],
+            '8H' => ['1h', '6mo', 28800],
+            '12H' => ['1h', '6mo', 43200],
+            'D1' => ['1d', '2y', 0],
+            'W1' => ['1wk', '5y', 0],
+            'MN' => ['1mo', '5y', 0],
+            default => [null, '', 0],
         };
+        if ($interval === null) {
+            return null;
+        }
         $url = 'https://query1.finance.yahoo.com/v8/finance/chart/' . rawurlencode($yahooSym) . '?' . http_build_query([
             'interval' => $interval,
             'range' => $range,
@@ -532,23 +609,8 @@ class MarketDataService
             ];
         }
 
-        if ($tfNorm === '4H' && count($candles) >= 8) {
-            $resampled = [];
-            for ($i = 0; $i < count($candles); $i += 4) {
-                $chunk = array_slice($candles, $i, 4);
-                if (empty($chunk)) {
-                    continue;
-                }
-                $resampled[] = [
-                    'time' => $chunk[0]['time'],
-                    'open' => $chunk[0]['open'],
-                    'high' => max(array_column($chunk, 'high')),
-                    'low' => min(array_column($chunk, 'low')),
-                    'close' => $chunk[count($chunk) - 1]['close'],
-                    'volume' => array_sum(array_column($chunk, 'volume')),
-                ];
-            }
-            $candles = $resampled;
+        if ($bucketSec > 0) {
+            $candles = self::resampleCandlesByBucket($candles, $bucketSec);
         }
 
         $candles = array_slice($candles, -$limit);
@@ -562,6 +624,60 @@ class MarketDataService
             $candles,
             $mktTs
         );
+    }
+
+    private static function resampleCandlesByBucket(array $candles, int $bucketSec): array
+    {
+        if ($bucketSec <= 0 || empty($candles)) {
+            return $candles;
+        }
+        $buckets = [];
+        foreach ($candles as $c) {
+            $b = intdiv((int)$c['time'], $bucketSec) * $bucketSec;
+            if (!isset($buckets[$b])) {
+                $buckets[$b] = [
+                    'time' => $b,
+                    'open' => (float)$c['open'],
+                    'high' => (float)$c['high'],
+                    'low' => (float)$c['low'],
+                    'close' => (float)$c['close'],
+                    'volume' => (float)($c['volume'] ?? 0.0),
+                ];
+            } else {
+                $buckets[$b]['high'] = max($buckets[$b]['high'], (float)$c['high']);
+                $buckets[$b]['low'] = min($buckets[$b]['low'], (float)$c['low']);
+                $buckets[$b]['close'] = (float)$c['close'];
+                $buckets[$b]['volume'] += (float)($c['volume'] ?? 0.0);
+            }
+        }
+        return array_values($buckets);
+    }
+
+    private static function resampleCandlesMonthly(array $candles): array
+    {
+        if (empty($candles)) {
+            return [];
+        }
+        $buckets = [];
+        foreach ($candles as $c) {
+            $key = gmdate('Y-m-01', (int)$c['time']);
+            if (!isset($buckets[$key])) {
+                $buckets[$key] = [
+                    'time' => strtotime($key . ' 00:00:00 UTC') ?: (int)$c['time'],
+                    'open' => (float)$c['open'],
+                    'high' => (float)$c['high'],
+                    'low' => (float)$c['low'],
+                    'close' => (float)$c['close'],
+                    'volume' => (float)($c['volume'] ?? 0.0),
+                ];
+            } else {
+                $buckets[$key]['high'] = max($buckets[$key]['high'], (float)$c['high']);
+                $buckets[$key]['low'] = min($buckets[$key]['low'], (float)$c['low']);
+                $buckets[$key]['close'] = (float)$c['close'];
+                $buckets[$key]['volume'] += (float)($c['volume'] ?? 0.0);
+            }
+        }
+        return array_values($buckets);
     }
 
     private static function buildLiveCandleResult(
@@ -579,8 +695,13 @@ class MarketDataService
         $latestTs = $overrideTs && $overrideTs > (int)$last['time'] ? $overrideTs : (int)$last['time'];
         $age = max(0, time() - $latestTs);
 
-        // Reject genuinely stale feeds cleanly: intraday feeds older than 96 hours (covers weekend market close + buffer), daily older than 10 days
-        $maxAge = in_array($tfNorm, ['D1', 'W1'], true) ? 864000 : 345600;
+        // Freshness thresholds by timeframe cadence (accounts for weekend close on intraday / open monthly candle)
+        $maxAge = match ($tfNorm) {
+            'MN' => 3456000,
+            'W1' => 1209600,
+            'D1' => 864000,
+            default => 345600,
+        };
         if ($age > $maxAge) {
             return null;
         }

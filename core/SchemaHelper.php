@@ -60,6 +60,28 @@ final class SchemaHelper
         }
     }
 
+    public static function ensureTimeframesCatalog(): void
+    {
+        static $checked = false;
+        if ($checked) {
+            return;
+        }
+        $checked = true;
+        try {
+            $sort = 1;
+            foreach (MarketDataService::SUPPORTED_TIMEFRAMES as $tf) {
+                Database::execute(
+                    'INSERT INTO timeframe_configs (tf_code, tf_label, tf_minutes, is_enabled, sort_order)
+                     VALUES (?, ?, ?, 1, ?)
+                     ON DUPLICATE KEY UPDATE tf_label = VALUES(tf_label), tf_minutes = VALUES(tf_minutes), sort_order = VALUES(sort_order)',
+                    [$tf['tf_code'], $tf['tf_label'], $tf['tf_minutes'], $sort++]
+                );
+            }
+        } catch (Throwable $e) {
+            error_log('[HARSHVIK_SCHEMA] Timeframes sync skipped: ' . $e->getMessage());
+        }
+    }
+
     public static function ensureSignalsSchema(): void
     {
         static $checked = false;

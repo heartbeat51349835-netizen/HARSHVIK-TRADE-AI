@@ -1069,7 +1069,7 @@ const HVAdmin = {
             </div>
             <div class="hv-field">
               <label class="hv-micro-label" for="as-tf">Timeframe</label>
-              <select id="as-tf" class="hv-select"><option>5M</option><option>15M</option><option>30M</option><option value="1H" selected>1H</option><option>4H</option><option>D1</option><option>W1</option><option>MN</option></select>
+              <select id="as-tf" class="hv-select"><option>1M</option><option>3M</option><option>5M</option><option>15M</option><option>30M</option><option>45M</option><option value="1H" selected>1H</option><option>2H</option><option>4H</option><option>6H</option><option>8H</option><option>12H</option><option>D1</option><option>W1</option><option>MN</option></select>
             </div>
           </div>
 
@@ -1222,7 +1222,7 @@ const HVAdmin = {
           </div>
           <form id="adm-gen-sig-form" style="display:flex; gap:8px; flex-wrap:wrap;">
             <select id="adm-gen-inst" class="hv-select" style="width:140px;"><option>XAUUSD</option><option>BTCUSD</option><option>ETHUSD</option><option>EURUSD</option><option>GBPUSD</option><option>USDJPY</option><option>NIFTY 50</option><option>NAS100</option></select>
-            <select id="adm-gen-tf" class="hv-select" style="width:100px;"><option>15M</option><option selected>1H</option><option>4H</option><option>D1</option></select>
+            <select id="adm-gen-tf" class="hv-select" style="width:115px;"><option>1M</option><option>3M</option><option>5M</option><option>15M</option><option>30M</option><option>45M</option><option selected>1H</option><option>2H</option><option>4H</option><option>6H</option><option>8H</option><option>12H</option><option>D1</option><option>W1</option><option>MN</option></select>
             <button type="submit" id="adm-gen-btn" class="btn btn-primary btn-sm">Generate AI Market Signal</button>
           </form>
         </div>

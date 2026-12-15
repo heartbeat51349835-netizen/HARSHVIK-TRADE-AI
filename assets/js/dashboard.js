@@ -3,6 +3,54 @@
  */
 
 const HVDash = {
+  SUPPORTED_TIMEFRAMES: [
+    { tf_code: '1M',  tf_label: '1 Minute',   tf_minutes: 1 },
+    { tf_code: '3M',  tf_label: '3 Minutes',  tf_minutes: 3 },
+    { tf_code: '5M',  tf_label: '5 Minutes',  tf_minutes: 5 },
+    { tf_code: '15M', tf_label: '15 Minutes', tf_minutes: 15 },
+    { tf_code: '30M', tf_label: '30 Minutes', tf_minutes: 30 },
+    { tf_code: '45M', tf_label: '45 Minutes', tf_minutes: 45 },
+    { tf_code: '1H',  tf_label: '1 Hour',     tf_minutes: 60 },
+    { tf_code: '2H',  tf_label: '2 Hours',    tf_minutes: 120 },
+    { tf_code: '4H',  tf_label: '4 Hours',    tf_minutes: 240 },
+    { tf_code: '6H',  tf_label: '6 Hours',    tf_minutes: 360 },
+    { tf_code: '8H',  tf_label: '8 Hours',    tf_minutes: 480 },
+    { tf_code: '12H', tf_label: '12 Hours',   tf_minutes: 720 },
+    { tf_code: 'D1',  tf_label: '1 Day',      tf_minutes: 1440 },
+    { tf_code: 'W1',  tf_label: '1 Week',     tf_minutes: 10080 },
+    { tf_code: 'MN',  tf_label: '1 Month',    tf_minutes: 43200 },
+  ],
+
+  getTimeframeCatalog() {
+    const cfgList = this.state.tradingConfig?.supported_timeframes || this.state.tradingConfig?.timeframes;
+    if (Array.isArray(cfgList) && cfgList.length >= 15) {
+      return cfgList;
+    }
+    return this.SUPPORTED_TIMEFRAMES;
+  },
+
+  getPreferredDefaultTimeframe(fallback = '1H') {
+    const saved = (localStorage.getItem('hv_default_timeframe') || '').toUpperCase().trim();
+    const valid = this.getTimeframeCatalog().some(t => t.tf_code === saved);
+    return valid ? saved : fallback;
+  },
+
+  setPreferredDefaultTimeframe(tfCode) {
+    const up = String(tfCode || '1H').toUpperCase().trim();
+    localStorage.setItem('hv_default_timeframe', up);
+    HVApi.toast(`Default timeframe saved: ${up}`, 'success');
+  },
+
+  buildTimeframeOptionsHtml(selectedTf = '1H', includeAll = false) {
+    const upSel = String(selectedTf || '1H').toUpperCase().trim();
+    const list = this.getTimeframeCatalog();
+    const opts = includeAll ? ['<option value="ALL">All Timeframes</option>'] : [];
+    for (const t of list) {
+      opts.push(`<option value="${HVApi.escapeHtml(t.tf_code)}" ${t.tf_code === upSel ? 'selected' : ''}>${HVApi.escapeHtml(t.tf_code)} — ${HVApi.escapeHtml(t.tf_label)}</option>`);
+    }
+    return opts.join('');
+  },
+
   state: {
     user: null,
     isAdmin: false,
@@ -845,9 +893,12 @@ const HVDash = {
               <datalist id="an-instrument-list"></datalist>
             </div>
             <div class="hv-field">
-              <label class="hv-micro-label" for="an-tf">Timeframe</label>
+              <div class="hv-flex-between" style="gap:6px;">
+                <label class="hv-micro-label" for="an-tf">Timeframe</label>
+                <button type="button" id="an-set-def-tf" class="btn btn-ghost btn-sm" style="padding:1px 6px; font-size:11px;">Set Default</button>
+              </div>
               <select id="an-tf" class="hv-select">
-                ${tfs.map(t => `<option value="${HVApi.escapeHtml(t.tf_code)}">${HVApi.escapeHtml(t.tf_code)} (${HVApi.escapeHtml(t.tf_label)})</option>`).join('')}
+                ${this.buildTimeframeOptionsHtml(this.getPreferredDefaultTimeframe('1H'))}
               </select>
             </div>
           </div>
@@ -912,12 +963,14 @@ const HVDash = {
       instrumentInput: iInput,
       timeframeSelect: tfSel,
       defaultSymbol: 'BTCUSD',
-      defaultTf: tfSel.value || '1H',
+      defaultTf: tfSel.value || this.getPreferredDefaultTimeframe('1H'),
+    });
+    document.getElementById('an-set-def-tf')?.addEventListener('click', () => {
+      this.setPreferredDefaultTimeframe(tfSel.value);
     });
     mSel.addEventListener('change', () => {
       syncInstruments();
-      tvCtrl.syncChips(iInput.value, tfSel.value);
-      this.mountTradingViewChart(iInput.value, tfSel.value, { mountId: 'tv-chart-mount', extLinkId: 'tv-ext-link' });
+      tvCtrl.refreshChart(iInput.value, tfSel.value);
     });
     syncInstruments();
 
@@ -1079,11 +1132,17 @@ const HVDash = {
   resolveTradingViewInterval(tfCode) {
     const map = {
       '1M': '1',
+      '3M': '3',
       '5M': '5',
       '15M': '15',
       '30M': '30',
+      '45M': '45',
       '1H': '60',
+      '2H': '120',
       '4H': '240',
+      '6H': '360',
+      '8H': '480',
+      '12H': '720',
       D1: 'D',
       W1: 'W',
       MN: 'M',
@@ -1093,23 +1152,16 @@ const HVDash = {
 
   renderTradingViewSection(opts = {}) {
     const prefix = opts.prefix || 'tv';
-    const subtitle = opts.subtitle || 'Search any symbol, adjust timeframes, apply indicators, use drawing tools, or open fullscreen directly below.';
+    const subtitle = opts.subtitle || 'Search any symbol, choose any custom timeframe, apply indicators, use drawing tools, or open fullscreen directly below.';
     const defaultSymbol = opts.defaultSymbol || 'BTCUSD';
-    const defaultTf = opts.defaultTf || 'D1';
+    const defaultTf = opts.defaultTf || this.getPreferredDefaultTimeframe('1H');
     const footerNote = opts.footerNote || 'Interactive chart powered by official free TradingView widget &bull; Syncs with your selected instrument &amp; timeframe.';
     const symbols = ['BTCUSD', 'ETHUSD', 'XAUUSD', 'EURUSD', 'NIFTY 50'];
-    const tfBar = opts.showQuickTimeframes
-      ? `<div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center; margin-bottom:10px;">
-          <span class="hv-micro-label" style="margin-right:4px;">Quick Timeframe:</span>
-          ${['MN', 'W1', 'D1', '4H', '1H', '15M', '5M'].map(tf => `
-            <button type="button" class="fv-tv-chip ${tf === defaultTf ? 'active' : ''}" data-tv-tf="${tf}">${tf}</button>
-          `).join('')}
-        </div>`
-      : '';
+    const quickTfs = ['15M', '1H', '4H', 'D1', 'W1'];
 
     return `
       <section class="fv-section-card" id="${prefix}-section-card" style="margin-bottom:20px;">
-        <div class="fv-card-header" style="margin-bottom:12px;">
+        <div class="fv-card-header" style="margin-bottom:10px;">
           <div>
             <h2 class="fv-card-title">Live Market Chart</h2>
             <div style="font-size:12px; color:var(--text-muted); margin-top:2px;">${subtitle}</div>
@@ -1122,7 +1174,21 @@ const HVDash = {
             <button type="button" id="${prefix}-toggle-btn" class="btn btn-ghost btn-sm">Hide Chart</button>
           </div>
         </div>
-        ${tfBar}
+        <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center; justify-content:space-between; margin-bottom:10px; padding:8px 10px; background:var(--bg-canvas); border:1px solid var(--border-subtle); border-radius:6px;">
+          <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+            <label class="hv-micro-label" for="${prefix}-tf-select" style="margin:0;">Timeframe:</label>
+            <select id="${prefix}-tf-select" class="hv-select" style="width:170px; padding:5px 8px; font-size:12.5px;">
+              ${this.buildTimeframeOptionsHtml(defaultTf)}
+            </select>
+            <span id="${prefix}-tf-pill" class="hv-badge hv-badge-info" style="font-size:11.5px;">Active: ${HVApi.escapeHtml(defaultTf)}</span>
+          </div>
+          <div style="display:flex; gap:5px; flex-wrap:wrap; align-items:center;">
+            ${quickTfs.map(tf => `
+              <button type="button" class="fv-tv-chip ${tf === defaultTf ? 'active' : ''}" data-tv-tf="${tf}">${tf}</button>
+            `).join('')}
+            <button type="button" id="${prefix}-tf-default-btn" class="btn btn-ghost btn-sm" style="font-size:11px; padding:3px 8px;" title="Save as default timeframe">Set Default</button>
+          </div>
+        </div>
         <div id="${prefix}-chart-body">
           <div id="${prefix}-chart-mount" class="fv-tv-wrap"></div>
           <div style="display:flex; justify-content:space-between; flex-wrap:wrap; gap:8px; margin-top:8px; font-size:11px; color:var(--text-muted);">
@@ -1141,13 +1207,18 @@ const HVDash = {
     const extLinkId = `${prefix}-ext-link`;
     const iInput = opts.instrumentInput;
     const tfSel = opts.timeframeSelect;
+    const widgetTfSel = document.getElementById(`${prefix}-tf-select`);
+    const tfPill = document.getElementById(`${prefix}-tf-pill`);
     let activeSym = opts.defaultSymbol || 'BTCUSD';
-    let activeTf = opts.defaultTf || (tfSel?.value || '1H');
+    let activeTf = opts.defaultTf || (widgetTfSel?.value || tfSel?.value || '1H');
 
     const syncChips = (sym, tf) => {
-      if (!section) return;
       const upperSym = String(sym || '').trim().toUpperCase();
       const upperTf = String(tf || '').trim().toUpperCase();
+      if (widgetTfSel && widgetTfSel.value !== upperTf) widgetTfSel.value = upperTf;
+      if (opts.syncExternalTfSelect && tfSel && tfSel.value !== upperTf) tfSel.value = upperTf;
+      if (tfPill) tfPill.textContent = `Active: ${upperTf}`;
+      if (!section) return;
       section.querySelectorAll('[data-tv-sym]').forEach(c => c.classList.toggle('active', c.dataset.tvSym === upperSym));
       section.querySelectorAll('[data-tv-tf]').forEach(c => c.classList.toggle('active', c.dataset.tvTf === upperTf));
     };
@@ -1172,6 +1243,14 @@ const HVDash = {
         const tf = chip.dataset.tvTf || 'D1';
         refreshChart(iInput?.value.trim() || activeSym, tf);
       });
+    });
+
+    widgetTfSel?.addEventListener('change', () => {
+      refreshChart(iInput?.value.trim() || activeSym, widgetTfSel.value);
+    });
+
+    document.getElementById(`${prefix}-tf-default-btn`)?.addEventListener('click', () => {
+      this.setPreferredDefaultTimeframe(activeTf);
     });
 
     iInput?.addEventListener('change', () => {
@@ -1223,6 +1302,12 @@ const HVDash = {
     if (extLink) {
       extLink.href = `https://www.tradingview.com/chart/?symbol=${encodeURIComponent(tvSymbol)}`;
     }
+
+    const renderKey = `${tvSymbol}|${tvInterval}|${isLight ? 'light' : 'dark'}`;
+    if (mount.dataset.tvKey === renderKey && mount.querySelector('iframe')) {
+      return;
+    }
+    mount.dataset.tvKey = renderKey;
 
     mount.innerHTML = '';
     const wrapper = document.createElement('div');
@@ -1673,14 +1758,13 @@ const HVDash = {
   renderMtf() {
     const main = document.getElementById('dash-main');
     const markets = this.state.tradingConfig.markets || [];
-    const tfs = (this.state.tradingConfig.timeframes || []).map(t => t.tf_code);
-    if (!tfs.includes('MN')) tfs.push('MN');
+    const tfs = this.getTimeframeCatalog().map(t => t.tf_code);
 
     main.innerHTML = `
       <div class="hv-flex-between" style="margin-bottom:10px; flex-wrap:wrap; gap:8px;">
         <div>
           <h1 style="margin:0 0 4px; font-size:24px;">Multi-Timeframe Analysis (MTF)</h1>
-          <p style="color:var(--text-secondary); margin:0; font-size:13.5px;">Upload 2 to 5 screenshots across different timeframes (including Monthly). Each timeframe is analyzed independently before synthesizing directional alignment.</p>
+          <p style="color:var(--text-secondary); margin:0; font-size:13.5px;">Upload 2 to 5 screenshots across any custom timeframes (1M to Monthly). Each timeframe is analyzed independently before synthesizing directional alignment.</p>
         </div>
         <div class="hv-tabs">
           <button type="button" class="hv-tab active" id="mtf-pre-intraday">Intraday (D1/4H/1H/15M)</button>
@@ -1692,11 +1776,10 @@ const HVDash = {
       <!-- Dedicated Live Market Chart Section Inside Multi-Timeframe Analysis -->
       ${this.renderTradingViewSection({
         prefix: 'mtf-tv',
-        subtitle: 'Inspect higher-to-lower timeframe market structure with live symbol search, indicators, drawing tools, and quick timeframe switching.',
+        subtitle: 'Inspect any custom timeframe interactively with live symbol search, indicators, and drawing tools.',
         defaultSymbol: 'EURUSD',
-        showQuickTimeframes: true,
-        defaultTf: 'D1',
-        footerNote: 'Interactive chart powered by official free TradingView widget &bull; Syncs with your selected instrument &amp; MTF timeframe shortcuts below.',
+        defaultTf: this.getPreferredDefaultTimeframe('D1'),
+        footerNote: 'Interactive chart powered by official free TradingView widget &bull; Independent timeframe inspection without altering other workspace charts.',
       })}
 
       <div class="hv-card" style="margin-bottom:20px;">
@@ -1710,7 +1793,7 @@ const HVDash = {
               <div class="hv-card hv-card-compact" style="background:var(--bg-canvas);">
                 <label class="hv-micro-label">Chart #${idx + 1} Timeframe ${idx === 4 ? '(Optional)' : ''}</label>
                 <select class="hv-select mtf-tf" style="margin:6px 0;">
-                  ${tfs.map(t => `<option ${t === defTf ? 'selected' : ''}>${HVApi.escapeHtml(t)}</option>`).join('')}
+                  ${this.buildTimeframeOptionsHtml(defTf)}
                 </select>
                 <input type="file" accept="image/png,image/jpeg,image/webp" class="mtf-file" style="font-size:12px; width:100%;" />
               </div>
@@ -1743,8 +1826,9 @@ const HVDash = {
       prefix: 'mtf-tv',
       instrumentInput: mtfInstInput,
       timeframeSelect: mtfFirstTf,
+      syncExternalTfSelect: false,
       defaultSymbol: mtfInstInput.value || 'EURUSD',
-      defaultTf: mtfFirstTf?.value || 'D1',
+      defaultTf: mtfFirstTf?.value || this.getPreferredDefaultTimeframe('D1'),
     });
 
     mtfMarketSel.addEventListener('change', () => {
@@ -2072,7 +2156,7 @@ const HVDash = {
       <div class="hv-card" style="margin-bottom:16px;">
         <div class="hv-grid-4" style="gap:12px; align-items:end;">
           <div class="hv-field"><label class="hv-micro-label">Bias</label><select id="sc-bias" class="hv-select"><option value="ALL">All</option><option>BULLISH</option><option>BEARISH</option><option>NEUTRAL</option></select></div>
-          <div class="hv-field"><label class="hv-micro-label">Timeframe</label><select id="sc-tf" class="hv-select"><option value="ALL">All</option><option>15M</option><option>1H</option><option>4H</option></select></div>
+          <div class="hv-field"><label class="hv-micro-label">Timeframe</label><select id="sc-tf" class="hv-select">${this.buildTimeframeOptionsHtml('1H', true)}</select></div>
           <div class="hv-field"><label class="hv-micro-label">Zone</label><select id="sc-zone" class="hv-select"><option value="ALL">All</option><option>DISCOUNT</option><option>PREMIUM</option><option>EQUILIBRIUM</option></select></div>
           <button id="sc-run" class="btn btn-primary">Run Market Scan</button>
         </div>
@@ -2933,13 +3017,14 @@ const HVDash = {
     `;
   },
 
-  // TRADING SIGNALS MODULE — Three Strictly Separate Sections: Live Message Feed, Admin Signals, AI Market Signals
+  // TRADING SIGNALS MODULE — Two Clean Independent Sections: All Signals (Unified Feed) & AI Market Signals
   async renderSignals(defaultTab) {
     const main = document.getElementById('dash-main');
     if (defaultTab) this.state.signalsTab = defaultTab;
-    const activeTab = this.state.signalsTab || 'live-feed';
+    let activeTab = this.state.signalsTab || 'all-signals';
+    if (activeTab === 'live-feed' || activeTab === 'admin-signals') activeTab = 'all-signals';
     this.state.signalsTab = activeTab;
-    this.state.liveFeedPage = this.state.liveFeedPage || 1;
+    this.state.unifiedFeedPage = this.state.unifiedFeedPage || 1;
     if (this.state.signalsPollTimer) {
       clearInterval(this.state.signalsPollTimer);
       this.state.signalsPollTimer = null;
@@ -2949,15 +3034,14 @@ const HVDash = {
       <div class="hv-flex-between" style="margin-bottom:12px; flex-wrap:wrap; gap:10px;">
         <div>
           <h1 style="margin:0 0 4px; font-size:24px;">Trading Signals</h1>
-          <p style="color:var(--text-secondary); margin:0; font-size:13.5px;">Three independent feeds: authorized Telegram &amp; WhatsApp Live Message Feed, Admin Published Signals, and AI Market Signals.</p>
+          <p style="color:var(--text-secondary); margin:0; font-size:13.5px;">Chronological Trading Signals feed and real-time market-data AI signal evaluation.</p>
         </div>
         <span class="hv-badge" id="sig-sync-indicator" style="font-size:11.5px;">Real-Time Sync Ready</span>
       </div>
       ${this.renderEntitlementBanner('trading_signals')}
 
       <div class="fv-sig-tabs" role="tablist" aria-label="Trading Signals Sections">
-        <button type="button" class="fv-sig-tab ${activeTab === 'live-feed' ? 'active' : ''}" data-sig-tab="live-feed" role="tab">Live Message Feed</button>
-        <button type="button" class="fv-sig-tab ${activeTab === 'admin-signals' ? 'active' : ''}" data-sig-tab="admin-signals" role="tab">Admin Signals</button>
+        <button type="button" class="fv-sig-tab ${activeTab === 'all-signals' ? 'active' : ''}" data-sig-tab="all-signals" role="tab">All Signals</button>
         <button type="button" class="fv-sig-tab ${activeTab === 'ai-signals' ? 'active' : ''}" data-sig-tab="ai-signals" role="tab">AI Market Signals</button>
       </div>
 
@@ -2968,7 +3052,7 @@ const HVDash = {
 
     document.querySelectorAll('[data-sig-tab]').forEach(btn => {
       btn.addEventListener('click', () => {
-        const next = btn.dataset.sigTab || 'live-feed';
+        const next = btn.dataset.sigTab || 'all-signals';
         this.state.signalsTab = next;
         document.querySelectorAll('[data-sig-tab]').forEach(b => b.classList.toggle('active', b === btn));
         this.loadActiveSignalsTab(next, true);
@@ -2980,18 +3064,16 @@ const HVDash = {
     // Reliable real-time polling every 10s while the user remains on the Trading Signals module
     this.state.signalsPollTimer = setInterval(() => {
       if (this.state.currentView === 'signals') {
-        this.loadActiveSignalsTab(this.state.signalsTab || 'live-feed', false);
+        this.loadActiveSignalsTab(this.state.signalsTab || 'all-signals', false);
       }
     }, 10000);
   },
 
   async loadActiveSignalsTab(tab, showLoader = false) {
-    if (tab === 'live-feed') {
-      await this.renderLiveMessageFeedTab(showLoader);
-    } else if (tab === 'admin-signals') {
-      await this.renderAdminSignalsTab(showLoader);
-    } else {
+    if (tab === 'ai-signals') {
       await this.renderAiMarketSignalsTab(showLoader);
+    } else {
+      await this.renderUnifiedSignalsTab(showLoader);
     }
     const ind = document.getElementById('sig-sync-indicator');
     if (ind) {
@@ -2999,116 +3081,140 @@ const HVDash = {
     }
   },
 
-  async renderLiveMessageFeedTab(showLoader) {
+  async renderUnifiedSignalsTab(showLoader) {
     const container = document.getElementById('sig-tab-body');
     if (!container) return;
 
-    if (showLoader || !document.getElementById('lf-grid')) {
+    if (showLoader || !document.getElementById('uf-grid')) {
       container.innerHTML = `
         <section class="fv-section-card" style="margin-bottom:14px;">
           <div class="hv-flex-between" style="flex-wrap:wrap; gap:10px;">
-            <div style="display:flex; gap:6px; flex-wrap:wrap;" id="lf-source-pills">
-              ${[
-                ['all', 'All Messages'],
-                ['telegram_channel', 'Telegram Channel/Group'],
-                ['telegram_bot', 'Telegram Bot'],
-                ['whatsapp', 'WhatsApp'],
-              ].map(([k, lbl]) => `
-                <button type="button" class="fv-tv-chip ${(this.state.liveFeedSource || 'all') === k ? 'active' : ''}" data-lf-src="${k}">${lbl}</button>
-              `).join('')}
+            <div style="display:flex; gap:8px; flex-wrap:wrap; flex:1;">
+              <input id="uf-search" class="hv-input" style="min-width:220px; flex:1; max-width:360px;" placeholder="Search symbols, trade levels, or messages..." value="${HVApi.escapeHtml(this.state.unifiedFeedQuery || '')}" />
+              <select id="uf-dir-filter" class="hv-select" style="width:120px;"><option value="ALL">All Sides</option><option value="BUY">BUY</option><option value="SELL">SELL</option></select>
+              <select id="uf-st-filter" class="hv-select" style="width:135px;"><option value="ALL">All Status</option><option value="LIVE">LIVE</option><option value="CLOSED">CLOSED</option><option value="INVALIDATED">INVALIDATED</option><option value="EXPIRED">EXPIRED</option></select>
             </div>
-            <div style="display:flex; gap:8px; flex-wrap:wrap;">
-              <input id="lf-search" class="hv-input" style="min-width:210px;" placeholder="Search messages, symbols, senders..." value="${HVApi.escapeHtml(this.state.liveFeedQuery || '')}" />
-              <button type="button" id="lf-refresh-btn" class="btn btn-secondary btn-sm">Refresh</button>
-            </div>
+            <button type="button" id="uf-refresh-btn" class="btn btn-secondary btn-sm">Refresh</button>
           </div>
         </section>
-        <div id="lf-grid" style="display:flex; flex-direction:column; gap:12px;">
-          <div class="hv-card"><div class="hv-micro-label">Loading Live Message Feed...</div></div>
+        <div id="uf-grid" style="display:flex; flex-direction:column; gap:12px;">
+          <div class="hv-card"><div class="hv-micro-label">Loading All Signals...</div></div>
         </div>
-        <div id="lf-pagination" class="hv-flex-between" style="margin-top:14px;"></div>
+        <div id="uf-pagination" class="hv-flex-between" style="margin-top:14px;"></div>
       `;
 
-      document.querySelectorAll('[data-lf-src]').forEach(chip => {
-        chip.addEventListener('click', () => {
-          this.state.liveFeedSource = chip.dataset.lfSrc || 'all';
-          this.state.liveFeedPage = 1;
-          document.querySelectorAll('[data-lf-src]').forEach(c => c.classList.toggle('active', c === chip));
-          this.fetchLiveFeedRows();
+      document.getElementById('uf-search')?.addEventListener('input', (ev) => {
+        this.state.unifiedFeedQuery = ev.target.value;
+        this.state.unifiedFeedPage = 1;
+        clearTimeout(this._ufDeb);
+        this._ufDeb = setTimeout(() => this.fetchUnifiedFeedRows(), 280);
+      });
+      ['uf-dir-filter', 'uf-st-filter'].forEach(id => {
+        document.getElementById(id)?.addEventListener('change', () => {
+          this.state.unifiedFeedPage = 1;
+          this.fetchUnifiedFeedRows();
         });
       });
-      document.getElementById('lf-search')?.addEventListener('input', (ev) => {
-        this.state.liveFeedQuery = ev.target.value;
-        this.state.liveFeedPage = 1;
-        clearTimeout(this._lfDeb);
-        this._lfDeb = setTimeout(() => this.fetchLiveFeedRows(), 280);
-      });
-      document.getElementById('lf-refresh-btn')?.addEventListener('click', () => this.fetchLiveFeedRows());
+      document.getElementById('uf-refresh-btn')?.addEventListener('click', () => this.fetchUnifiedFeedRows());
     }
 
-    await this.fetchLiveFeedRows();
+    await this.fetchUnifiedFeedRows();
   },
 
-  async fetchLiveFeedRows() {
-    const grid = document.getElementById('lf-grid');
-    const pagEl = document.getElementById('lf-pagination');
+  async fetchUnifiedFeedRows() {
+    const grid = document.getElementById('uf-grid');
+    const pagEl = document.getElementById('uf-pagination');
     if (!grid) return;
 
     try {
       const qs = new URLSearchParams({
-        source: this.state.liveFeedSource || 'all',
-        q: (this.state.liveFeedQuery || '').trim(),
-        page: String(this.state.liveFeedPage || 1),
+        q: (this.state.unifiedFeedQuery || '').trim(),
+        direction: document.getElementById('uf-dir-filter')?.value || 'ALL',
+        trade_status: document.getElementById('uf-st-filter')?.value || 'ALL',
+        page: String(this.state.unifiedFeedPage || 1),
         limit: '15',
       });
-      const res = await HVApi.get('signals/live-feed?' + qs.toString());
-      const msgs = res.data?.messages || [];
+      const res = await HVApi.get('signals/unified-feed?' + qs.toString());
+      const items = res.data?.items || [];
       const pag = res.data?.pagination || { page: 1, total_pages: 1, total: 0 };
 
-      grid.innerHTML = msgs.map(m => {
-        const originCls = m.origin_label === 'WHATSAPP' ? 'hv-origin-wa' : 'hv-origin-tg';
-        const bodyText = [m.message_text, m.caption_text].filter(Boolean).join('\n\n');
+      grid.innerHTML = items.map(it => {
+        if (it.item_kind === 'structured') {
+          const dir = String(it.direction || 'BUY').toUpperCase();
+          const life = String(it.lifecycle_status || 'LIVE').toUpperCase();
+          const dirBadge = (dir === 'BUY' || dir === 'LONG') ? 'hv-badge-bullish' : 'hv-badge-bearish';
+          const lifeBadge = life === 'LIVE' ? 'hv-badge-bullish' : (life === 'INVALIDATED' ? 'hv-badge-bearish' : (life === 'CLOSED' ? 'hv-badge-info' : ''));
+          const tps = [it.take_profit_1, it.take_profit_2, it.take_profit_3].filter(Boolean).join(' / ') || '—';
+
+          return `
+            <article class="hv-card" style="${it.is_pinned ? 'border-color:rgba(34, 197, 94, 0.45);' : ''}">
+              <div class="hv-flex-between" style="margin-bottom:10px; flex-wrap:wrap; gap:8px;">
+                <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                  <strong style="font-size:17px;">${HVApi.escapeHtml(it.instrument)}</strong>
+                  <span class="hv-badge">${HVApi.escapeHtml(it.timeframe)}</span>
+                  <span style="font-size:12px; color:var(--text-muted);">${HVApi.escapeHtml(it.market_code)}</span>
+                </div>
+                <div style="display:flex; gap:6px; align-items:center;">
+                  <span class="hv-badge ${dirBadge}">${HVApi.escapeHtml(dir)}</span>
+                  <span class="hv-badge ${lifeBadge}">${HVApi.escapeHtml(life)}</span>
+                </div>
+              </div>
+
+              <div class="hv-grid-4" style="gap:8px; padding:10px; background:var(--bg-canvas); border:1px solid var(--border-subtle); border-radius:6px; margin-bottom:10px;">
+                <div><div class="hv-micro-label">${it.entry_zone ? 'Entry Zone' : 'Entry Price'}</div><div class="tabular-nums" style="font-weight:600; font-size:12.5px;">${HVApi.escapeHtml(it.entry_zone || it.entry_price || '—')}</div></div>
+                <div><div class="hv-micro-label">Stop Loss</div><div class="tabular-nums" style="font-weight:600; font-size:12.5px; color:var(--bearish);">${HVApi.escapeHtml(it.stop_loss || '—')}</div></div>
+                <div><div class="hv-micro-label">Take Profit</div><div class="tabular-nums" style="font-weight:600; font-size:12.5px; color:var(--bullish);">${HVApi.escapeHtml(tps)}</div></div>
+                <div><div class="hv-micro-label">Risk : Reward</div><div class="tabular-nums" style="font-weight:600; font-size:12.5px;">${HVApi.escapeHtml(it.risk_reward_ratio || '—')}</div></div>
+              </div>
+
+              ${it.media_url ? `<div style="margin-bottom:10px;"><img src="${HVApi.escapeHtml(it.media_url)}" alt="${HVApi.escapeHtml(it.instrument)} chart" style="max-height:260px; width:100%; object-fit:contain; border-radius:6px; border:1px solid var(--border-subtle); background:#050506; cursor:zoom-in;" onclick="HVDash.openLightbox('${HVApi.escapeHtml(it.media_url)}', '${HVApi.escapeHtml(it.instrument)} (${HVApi.escapeHtml(it.timeframe)})')" /></div>` : ''}
+              ${it.analysis_text ? `<div style="font-size:13.5px; color:var(--text-primary); margin:0 0 8px; white-space:pre-wrap; line-height:1.58;">${HVApi.escapeHtml(it.analysis_text)}</div>` : ''}
+              ${it.risk_note ? `<div style="font-size:11.5px; color:var(--text-muted); margin-bottom:8px;">Risk Warning: ${HVApi.escapeHtml(it.risk_note)}</div>` : ''}
+
+              <div class="hv-flex-between" style="font-size:11.5px; color:var(--text-muted); padding-top:8px; border-top:1px solid var(--border-subtle); flex-wrap:wrap; gap:6px;">
+                <span class="tabular-nums">${HVApi.escapeHtml(it.timestamp_utc)} UTC</span>
+                <button type="button" class="btn btn-secondary btn-sm" onclick="HVDash.go('tools')">Position Calculator</button>
+              </div>
+            </article>`;
+        }
+
+        // Plain / media message card — strictly zero origin/source/sender labels displayed
+        const bodyText = [it.message_text, it.caption_text].filter(Boolean).join('\n\n');
         let mediaHtml = '';
-        if (m.media_url && m.media_type === 'image') {
-          mediaHtml = `<div style="margin-top:10px;"><img src="${HVApi.escapeHtml(m.media_url)}" alt="Signal media" style="max-height:280px; border-radius:6px; border:1px solid var(--border-subtle); cursor:zoom-in;" onclick="HVDash.openLightbox('${HVApi.escapeHtml(m.media_url)}', '${HVApi.escapeHtml(m.source_name)}')" /></div>`;
-        } else if (m.media_url && m.media_type === 'document') {
-          mediaHtml = `<div style="margin-top:10px;"><a href="${HVApi.escapeHtml(m.media_url)}" target="_blank" rel="noopener" class="btn btn-secondary btn-sm">Download ${HVApi.escapeHtml(m.media_filename || 'Document')}</a></div>`;
-        } else if (m.media_type && m.media_type !== 'none') {
-          mediaHtml = `<div style="margin-top:8px; font-size:12px; color:var(--text-muted);">[${HVApi.escapeHtml(String(m.media_type).toUpperCase())} attachment received${m.media_filename ? ': ' + HVApi.escapeHtml(m.media_filename) : ''}]</div>`;
+        if (it.media_url && it.media_type === 'image') {
+          mediaHtml = `<div style="margin-top:10px;"><img src="${HVApi.escapeHtml(it.media_url)}" alt="Signal attachment" style="max-height:280px; border-radius:6px; border:1px solid var(--border-subtle); cursor:zoom-in;" onclick="HVDash.openLightbox('${HVApi.escapeHtml(it.media_url)}', 'Signal Chart Attachment')" /></div>`;
+        } else if (it.media_url && it.media_type === 'document') {
+          mediaHtml = `<div style="margin-top:10px;"><a href="${HVApi.escapeHtml(it.media_url)}" target="_blank" rel="noopener" class="btn btn-secondary btn-sm">Open ${HVApi.escapeHtml(it.media_filename || 'Document')}</a></div>`;
+        } else if (it.media_type && it.media_type !== 'none') {
+          mediaHtml = `<div style="margin-top:8px; font-size:12px; color:var(--text-muted);">[${HVApi.escapeHtml(String(it.media_type).toUpperCase())} attachment${it.media_filename ? ': ' + HVApi.escapeHtml(it.media_filename) : ''}]</div>`;
         }
 
         return `
           <article class="hv-card">
-            <div class="hv-flex-between" style="margin-bottom:8px; flex-wrap:wrap; gap:8px;">
-              <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
-                <span class="hv-badge ${originCls}">${HVApi.escapeHtml(m.origin_label)}</span>
-                <span class="hv-badge">${HVApi.escapeHtml(m.source_type_label || m.source_type)}</span>
-                <strong>${HVApi.escapeHtml(m.source_name || 'Authorized Source')}</strong>
-                ${m.sender_name ? `<span style="font-size:12px; color:var(--text-muted);">&bull; ${HVApi.escapeHtml(m.sender_name)}${m.sender_handle ? ' (' + HVApi.escapeHtml(m.sender_handle) + ')' : ''}</span>` : ''}
-              </div>
-              <span class="tabular-nums" style="font-size:12px; color:var(--text-muted);">${HVApi.escapeHtml((m.external_timestamp || m.created_at) + ' UTC')}</span>
-            </div>
-            ${bodyText ? `<div style="font-size:13.5px; color:var(--text-primary); white-space:pre-wrap; line-height:1.58;">${HVApi.escapeHtml(bodyText)}</div>` : '<div style="font-size:12.5px; color:var(--text-muted);">(Media message)</div>'}
+            ${bodyText ? `<div style="font-size:13.5px; color:var(--text-primary); white-space:pre-wrap; line-height:1.58;">${HVApi.escapeHtml(bodyText)}</div>` : '<div style="font-size:12.5px; color:var(--text-muted);">(Media attachment)</div>'}
             ${mediaHtml}
+            <div class="hv-flex-between" style="font-size:11.5px; color:var(--text-muted); margin-top:10px; padding-top:8px; border-top:1px solid var(--border-subtle);">
+              <span class="tabular-nums">${HVApi.escapeHtml(it.timestamp_utc)} UTC</span>
+            </div>
           </article>`;
       }).join('') || `
         <div class="hv-card" style="color:var(--text-muted);">
-          <strong style="display:block; color:var(--text-primary); margin-bottom:6px;">No Live Messages Received Yet</strong>
-          <span style="font-size:13px;">Messages from your authorized Telegram Channels/Groups, Telegram Bot, or WhatsApp Business Cloud API webhook will appear here automatically in real time once received. Original message text and timestamps are preserved unmodified.</span>
+          <strong style="display:block; color:var(--text-primary); margin-bottom:6px;">No Signals Published Yet</strong>
+          <span style="font-size:13px;">Updates and signals will appear here in chronological order as soon as they arrive.</span>
         </div>`;
 
       if (pagEl) {
         pagEl.innerHTML = `
-          <span style="font-size:12px; color:var(--text-muted);">Showing page ${pag.page} of ${pag.total_pages} (${pag.total} total messages)</span>
+          <span style="font-size:12px; color:var(--text-muted);">Page ${pag.page} of ${pag.total_pages} (${pag.total} total)</span>
           <div style="display:flex; gap:8px;">
-            <button type="button" class="btn btn-secondary btn-sm" id="lf-prev-btn" ${pag.page <= 1 ? 'disabled' : ''}>Previous</button>
-            <button type="button" class="btn btn-secondary btn-sm" id="lf-next-btn" ${pag.page >= pag.total_pages ? 'disabled' : ''}>Next</button>
+            <button type="button" class="btn btn-secondary btn-sm" id="uf-prev-btn" ${pag.page <= 1 ? 'disabled' : ''}>Previous</button>
+            <button type="button" class="btn btn-secondary btn-sm" id="uf-next-btn" ${pag.page >= pag.total_pages ? 'disabled' : ''}>Next</button>
           </div>`;
-        document.getElementById('lf-prev-btn')?.addEventListener('click', () => {
-          if (this.state.liveFeedPage > 1) { this.state.liveFeedPage--; this.fetchLiveFeedRows(); }
+        document.getElementById('uf-prev-btn')?.addEventListener('click', () => {
+          if (this.state.unifiedFeedPage > 1) { this.state.unifiedFeedPage--; this.fetchUnifiedFeedRows(); }
         });
-        document.getElementById('lf-next-btn')?.addEventListener('click', () => {
-          if (this.state.liveFeedPage < pag.total_pages) { this.state.liveFeedPage++; this.fetchLiveFeedRows(); }
+        document.getElementById('uf-next-btn')?.addEventListener('click', () => {
+          if (this.state.unifiedFeedPage < pag.total_pages) { this.state.unifiedFeedPage++; this.fetchUnifiedFeedRows(); }
         });
       }
     } catch (err) {
@@ -3125,11 +3231,10 @@ const HVDash = {
     const tps = [s.take_profit_1, s.take_profit_2, s.take_profit_3].filter(Boolean).join(' / ') || '—';
 
     return `
-      <div class="hv-card" style="${s.is_pinned ? 'border-color:rgba(245, 158, 11, 0.55);' : ''}">
+      <div class="hv-card">
         <div class="hv-flex-between" style="margin-bottom:10px; flex-wrap:wrap; gap:6px;">
           <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
             ${originBadgeHtml}
-            ${s.is_pinned ? '<span class="hv-badge hv-badge-warning">PINNED</span>' : ''}
             <strong style="font-size:17px;">${HVApi.escapeHtml(s.instrument)}</strong>
             <span class="hv-badge">${HVApi.escapeHtml(s.timeframe)}</span>
             <span style="font-size:12px; color:var(--text-muted);">${HVApi.escapeHtml(s.market_code)}</span>
@@ -3147,74 +3252,15 @@ const HVDash = {
           <div><div class="hv-micro-label">Risk : Reward</div><div class="tabular-nums" style="font-weight:600; font-size:12.5px;">${HVApi.escapeHtml(s.risk_reward_ratio || '—')}</div></div>
         </div>
 
-        ${s.chart_image_url ? `<div style="margin-bottom:10px;"><img src="${HVApi.escapeHtml(s.chart_image_url)}" alt="${HVApi.escapeHtml(s.instrument)} chart" style="max-height:220px; width:100%; object-fit:contain; border-radius:6px; border:1px solid var(--border-subtle); background:#050506; cursor:zoom-in;" onclick="HVDash.openLightbox('${HVApi.escapeHtml(s.chart_image_url)}', '${HVApi.escapeHtml(s.instrument)} (${HVApi.escapeHtml(s.timeframe)})')" /></div>` : ''}
         ${s.rationale || s.formatted_message ? `<div style="font-size:12.5px; color:var(--text-secondary); margin:0 0 8px; white-space:pre-wrap; line-height:1.55;">${HVApi.escapeHtml(s.rationale || s.formatted_message)}</div>` : ''}
         ${conds.length ? `<ul style="margin:0 0 8px; padding-left:18px; font-size:12px; color:var(--text-secondary);">${conds.map(c => `<li>${HVApi.escapeHtml(c)}</li>`).join('')}</ul>` : ''}
         ${s.risk_note ? `<div style="font-size:11.5px; color:var(--text-muted); margin-bottom:8px;">Risk Warning: ${HVApi.escapeHtml(s.risk_note)}</div>` : ''}
 
         <div class="hv-flex-between" style="font-size:11.5px; color:var(--text-muted); padding-top:8px; border-top:1px solid var(--border-subtle); flex-wrap:wrap; gap:6px;">
-          <span>${extraFooterNote || ('Published ' + HVApi.escapeHtml(s.published_at || s.created_at) + ' UTC')}</span>
+          <span>${extraFooterNote || (HVApi.escapeHtml(s.published_at || s.created_at) + ' UTC')}</span>
           <button type="button" class="btn btn-secondary btn-sm" onclick="HVDash.go('tools')">Position Calculator</button>
         </div>
       </div>`;
-  },
-
-  async renderAdminSignalsTab(showLoader) {
-    const container = document.getElementById('sig-tab-body');
-    if (!container) return;
-
-    if (showLoader || !document.getElementById('asig-cards-grid')) {
-      container.innerHTML = `
-        <section class="fv-section-card" style="margin-bottom:14px;">
-          <div class="hv-flex-between" style="flex-wrap:wrap; gap:10px;">
-            <div>
-              <h2 class="fv-card-title">Admin Published Signals</h2>
-              <div style="font-size:12px; color:var(--text-muted);">Manually curated setups published directly by HARSHVIK GROUP Administrators.</div>
-            </div>
-            <div style="display:flex; gap:8px; flex-wrap:wrap;">
-              <select id="asig-mkt-filter" class="hv-select" style="width:140px;"><option value="ALL">All Markets</option><option>COMMODITIES</option><option>CRYPTO</option><option>FOREX</option><option>INDIAN</option><option>US_EQUITIES</option></select>
-              <select id="asig-dir-filter" class="hv-select" style="width:120px;"><option value="ALL">All Sides</option><option value="BUY">BUY</option><option value="SELL">SELL</option></select>
-              <select id="asig-st-filter" class="hv-select" style="width:135px;"><option value="ALL">All Status</option><option value="LIVE">LIVE</option><option value="CLOSED">CLOSED</option><option value="INVALIDATED">INVALIDATED</option><option value="EXPIRED">EXPIRED</option></select>
-            </div>
-          </div>
-        </section>
-        <div id="asig-cards-grid" class="hv-grid-2" style="gap:16px;">
-          <div class="hv-card" style="grid-column:1/-1;"><div class="hv-micro-label">Loading Admin Signals...</div></div>
-        </div>
-      `;
-      ['asig-mkt-filter', 'asig-dir-filter', 'asig-st-filter'].forEach(id => {
-        document.getElementById(id)?.addEventListener('change', () => this.fetchAdminSignalCards());
-      });
-    }
-    await this.fetchAdminSignalCards();
-  },
-
-  async fetchAdminSignalCards() {
-    const grid = document.getElementById('asig-cards-grid');
-    if (!grid) return;
-    try {
-      const res = await HVApi.get('signals/admin-published');
-      const mkt = document.getElementById('asig-mkt-filter')?.value || 'ALL';
-      const dir = document.getElementById('asig-dir-filter')?.value || 'ALL';
-      const st = document.getElementById('asig-st-filter')?.value || 'ALL';
-      const list = (res.data || []).filter(s => {
-        const cls = String(s.signal_classification || s.direction || '').toUpperCase();
-        const life = String(s.lifecycle_status || 'LIVE').toUpperCase();
-        if (mkt !== 'ALL' && s.market_code !== mkt) return false;
-        if (dir !== 'ALL' && cls !== dir) return false;
-        if (st !== 'ALL' && life !== st) return false;
-        return true;
-      });
-      grid.innerHTML = list.map(s =>
-        this.renderSignalCardItem(
-          s,
-          '<span class="hv-badge hv-origin-admin">ADMIN</span>',
-          'Published by HARSHVIK Admin &bull; ' + HVApi.escapeHtml(s.published_at || s.created_at) + ' UTC'
-        )
-      ).join('') || '<div class="hv-card" style="grid-column:1/-1; color:var(--text-muted);">No Admin-published signals match the current filters yet.</div>';
-    } catch (err) {
-      grid.innerHTML = `<div class="hv-card hv-banner-error" style="grid-column:1/-1;">${HVApi.escapeHtml(err.message)}</div>`;
-    }
   },
 
   async renderAiMarketSignalsTab(showLoader) {
@@ -3261,13 +3307,13 @@ const HVDash = {
                 ${supported.map(x => `<option value="${HVApi.escapeHtml(x.symbol)}">${HVApi.escapeHtml(x.symbol)} — ${HVApi.escapeHtml(x.label)}</option>`).join('')}
               </select>
             </div>
-            <div class="hv-field" style="width:140px;">
-              <label class="hv-micro-label" for="sig-gen-tf">Timeframe</label>
+            <div class="hv-field" style="width:200px;">
+              <div class="hv-flex-between" style="gap:6px;">
+                <label class="hv-micro-label" for="sig-gen-tf">Timeframe</label>
+                <button type="button" id="sig-set-def-tf" class="btn btn-ghost btn-sm" style="padding:1px 6px; font-size:11px;">Set Default</button>
+              </div>
               <select id="sig-gen-tf" class="hv-select">
-                <option value="15M">15M</option>
-                <option value="1H" selected>1H</option>
-                <option value="4H">4H</option>
-                <option value="D1">D1 (Daily)</option>
+                ${this.buildTimeframeOptionsHtml(this.getPreferredDefaultTimeframe('1H'))}
               </select>
             </div>
             <button type="submit" id="sig-gen-btn" class="btn btn-primary">Evaluate Live Signal</button>
@@ -3296,6 +3342,11 @@ const HVDash = {
         </div>
         <div id="aisig-cards-grid" class="hv-grid-2" style="gap:16px;"></div>
       `;
+
+      document.getElementById('sig-set-def-tf')?.addEventListener('click', () => {
+        const tfEl = document.getElementById('sig-gen-tf');
+        if (tfEl) this.setPreferredDefaultTimeframe(tfEl.value);
+      });
 
       document.getElementById('sig-gen-form').addEventListener('submit', async (ev) => {
         ev.preventDefault();
@@ -3505,7 +3556,7 @@ const HVDash = {
             <div class="hv-field"><label class="hv-micro-label">Strategy Name</label><input id="bt-name" class="hv-input" value="SMC Order Block + FVG" required /></div>
             <div class="hv-field"><label class="hv-micro-label">Market</label><select id="bt-mkt" class="hv-select"><option>FOREX</option><option>COMMODITIES</option><option>INDIAN</option><option>CRYPTO</option></select></div>
             <div class="hv-field"><label class="hv-micro-label">Instrument</label><input id="bt-inst" class="hv-input" value="XAUUSD" required /></div>
-            <div class="hv-field"><label class="hv-micro-label">Timeframe</label><select id="bt-tf" class="hv-select"><option>15M</option><option selected>1H</option><option>4H</option><option>D1</option></select></div>
+            <div class="hv-field"><label class="hv-micro-label">Timeframe</label><select id="bt-tf" class="hv-select">${this.buildTimeframeOptionsHtml(this.getPreferredDefaultTimeframe('1H'))}</select></div>
             <div class="hv-field"><label class="hv-micro-label">Initial Capital</label><input id="bt-cap" type="number" class="hv-input" value="10000" required /></div>
             <div class="hv-field"><label class="hv-micro-label">Risk % / Trade</label><input id="bt-risk" type="number" step="0.1" class="hv-input" value="1.0" required /></div>
             <div class="hv-field"><label class="hv-micro-label">Win Rate %</label><input id="bt-wr" type="number" step="1" class="hv-input" value="48" required /></div>

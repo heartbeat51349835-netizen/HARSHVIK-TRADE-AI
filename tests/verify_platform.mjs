@@ -409,9 +409,11 @@ check('Dashboard sidebar includes exact 5 sections & top header breadcrumb', () 
   }
   assert.ok(dashHtml.includes('dash-header-crumb'));
 });
-check('Trading config includes Monthly (MN) timeframe & dynamic upload limit', () => {
+check('Trading config includes Monthly (MN) timeframe catalog & dynamic upload limit', () => {
   const tr = fs.readFileSync(path.join(root, 'api/routes_trading.php'), 'utf8');
-  assert.ok(tr.includes("'MN'") && tr.includes("'Monthly'") && tr.includes('max_upload_mb'));
+  const mds = fs.readFileSync(path.join(root, 'services/MarketDataService.php'), 'utf8');
+  assert.ok(tr.includes('ensureTimeframesCatalog') && tr.includes('supported_timeframes') && tr.includes('max_upload_mb'));
+  assert.ok(mds.includes("'MN'") && mds.includes("'1 Month'"));
 });
 
 console.log('\n12. Verifying Phases 4-8 (Overview, Chart Intelligence, History, MTF/Assistant & Tools)...');
@@ -518,7 +520,7 @@ check('TradingView Advanced Chart widget is integrated inside Chart Intelligence
   assert.ok(!dashHtml.includes('data-view="tradingview"'), 'Must not create separate TradingView sidebar tab');
   assert.ok(dashJs.includes('embed-widget-advanced-chart.js') && dashJs.includes('mountTradingViewChart'));
   assert.ok(dashJs.includes('renderTradingViewSection') && dashJs.includes('bindTradingViewSection'));
-  assert.ok(dashJs.includes("prefix: 'tv'") && dashJs.includes("prefix: 'mtf-tv'") && dashJs.includes('showQuickTimeframes: true'));
+  assert.ok(dashJs.includes("prefix: 'tv'") && dashJs.includes("prefix: 'mtf-tv'") && dashJs.includes('-tf-select') && dashJs.includes('buildTimeframeOptionsHtml'));
   assert.ok(dashJs.includes('BITSTAMP:BTCUSD') && dashJs.includes('BITSTAMP:ETHUSD') && dashJs.includes('OANDA:XAUUSD') && dashJs.includes('FX:EURUSD'));
   assert.ok(dashJs.includes('allow_symbol_change: true') && dashJs.includes('hide_side_toolbar: false'));
   assert.ok(dashCss.includes('.fv-tv-wrap'));
@@ -559,8 +561,8 @@ check('Technical SEO, sitemap.xml, robots.txt & HARSHVIK AI / GROUP metadata are
   assert.ok(dash.includes('noindex, nofollow') && login.includes('noindex, nofollow'));
 });
 
-console.log('\n18. Verifying Three-Section Trading Signals Upgrade (Live Feed, Admin Signals, AI Signals)...');
-check('Migration 008, LiveMessagingService, Webhook routes & separated signal endpoints exist', () => {
+console.log('\n18. Verifying Unified Trading Signals Feed & Separate AI Market Signals...');
+check('Migration 008/009, LiveMessagingService, Webhook routes & Unified Signals API exist', () => {
   const mig8 = fs.readFileSync(path.join(root, 'database/migrations/008_signals_three_modules.sql'), 'utf8');
   const schema = fs.readFileSync(path.join(root, 'core/SchemaHelper.php'), 'utf8');
   const msg = fs.readFileSync(path.join(root, 'services/LiveMessagingService.php'), 'utf8');
@@ -571,17 +573,45 @@ check('Migration 008, LiveMessagingService, Webhook routes & separated signal en
   assert.ok(schema.includes('live_signal_messages') && schema.includes('admin_signal_audit_logs'));
   assert.ok(msg.includes('ingestTelegramUpdate') && msg.includes('ingestWhatsAppWebhook') && msg.includes('verifyWhatsAppSignature') && msg.includes('broadcastAdminSignal'));
   assert.ok(wh.includes('webhooks/telegram') && wh.includes('webhooks/whatsapp') && wh.includes('hub_challenge'));
-  assert.ok(tr.includes("route === 'signals/live-feed'") && tr.includes("route === 'signals/admin-published'") && tr.includes("route === 'signals/ai-market'") && tr.includes('signals/media/'));
+  assert.ok(tr.includes("route === 'signals/unified-feed'") && tr.includes("route === 'signals/ai-market'") && tr.includes('signals/media/item/'));
   assert.ok(adm.includes("route === 'admin/signals/sources'") && adm.includes('admin/signals/sync-telegram'));
 });
-check('Customer & Admin UI enforce three independent feeds with distinct TELEGRAM/WHATSAPP/ADMIN/AI GENERATED badges', () => {
+check('Customer UI merges Live Feed + Admin Signals into All Signals with zero origin labels & keeps AI Market Signals separate', () => {
   const dashHtml = fs.readFileSync(path.join(root, 'dashboard/index.html'), 'utf8');
   const dashJs = fs.readFileSync(path.join(root, 'assets/js/dashboard.js'), 'utf8');
   const admJs = fs.readFileSync(path.join(root, 'assets/js/admin.js'), 'utf8');
-  assert.ok(!dashHtml.includes('data-view="live-feed"'), 'Keep three sections inside existing Trading Signals module');
-  assert.ok(dashJs.includes('data-sig-tab="live-feed"') && dashJs.includes('data-sig-tab="admin-signals"') && dashJs.includes('data-sig-tab="ai-signals"'));
-  assert.ok(dashJs.includes('hv-origin-tg') && dashJs.includes('hv-origin-wa') && dashJs.includes('hv-origin-admin') && dashJs.includes('hv-origin-ai'));
+  assert.ok(!dashHtml.includes('data-view="live-feed"'), 'Keep sections inside existing Trading Signals module');
+  assert.ok(dashJs.includes('data-sig-tab="all-signals"') && dashJs.includes('data-sig-tab="ai-signals"'));
+  assert.ok(!dashJs.includes('data-sig-tab="live-feed"') && !dashJs.includes('data-sig-tab="admin-signals"'), 'Old separate customer tabs removed');
+  assert.ok(!dashJs.includes('hv-origin-tg') && !dashJs.includes('hv-origin-wa') && !dashJs.includes('hv-origin-admin'), 'Origin badges must not be shown to customers');
+  assert.ok(dashJs.includes('hv-origin-ai') && dashJs.includes('renderUnifiedSignalsTab') && dashJs.includes('renderAiMarketSignalsTab'));
   assert.ok(admJs.includes('Admin Signal Composer') && admJs.includes('as-preview-btn') && admJs.includes('as-ext-tg') && admJs.includes('adm-src-form'));
+});
+
+console.log('\n19. Verifying Consistent 15-Timeframe Custom Selector & OHLCV Resampling...');
+check('Backend MarketDataService, SchemaHelper, SignalEngine & Migration 009 support all 15 timeframes', () => {
+  const mds = fs.readFileSync(path.join(root, 'services/MarketDataService.php'), 'utf8');
+  const sig = fs.readFileSync(path.join(root, 'services/SignalEngineService.php'), 'utf8');
+  const schema = fs.readFileSync(path.join(root, 'core/SchemaHelper.php'), 'utf8');
+  const mig9 = fs.readFileSync(path.join(root, 'database/migrations/009_unified_feed_custom_timeframes.sql'), 'utf8');
+  const tfs = ['1M', '3M', '5M', '15M', '30M', '45M', '1H', '2H', '4H', '6H', '8H', '12H', 'D1', 'W1', 'MN'];
+  for (const tf of tfs) {
+    assert.ok(mds.includes(`'${tf}'`) && mig9.includes(`'${tf}'`), `Missing timeframe ${tf}`);
+  }
+  assert.ok(mds.includes('resampleCandlesByBucket') && mds.includes('resampleCandlesMonthly') && mds.includes('isSupportedTimeframe'));
+  assert.ok(sig.includes("'45M'") && sig.includes("'12H'") && sig.includes("'MN'"));
+  assert.ok(schema.includes('ensureTimeframesCatalog'));
+});
+check('Frontend Dashboard & Admin support custom 15-timeframe selection, default preference & isolated charts', () => {
+  const dashJs = fs.readFileSync(path.join(root, 'assets/js/dashboard.js'), 'utf8');
+  const admJs = fs.readFileSync(path.join(root, 'assets/js/admin.js'), 'utf8');
+  const dashHtml = fs.readFileSync(path.join(root, 'dashboard/index.html'), 'utf8');
+  const admHtml = fs.readFileSync(path.join(root, 'admin/index.html'), 'utf8');
+  assert.ok(dashJs.includes('SUPPORTED_TIMEFRAMES') && dashJs.includes('getPreferredDefaultTimeframe') && dashJs.includes('setPreferredDefaultTimeframe'));
+  assert.ok(dashJs.includes("'720'") && dashJs.includes("'240'") && dashJs.includes("'45'") && dashJs.includes("mount.dataset.tvKey"));
+  assert.ok(dashJs.includes('an-set-def-tf') && dashJs.includes('sig-gen-tf') && dashJs.includes('bt-tf') && dashJs.includes('sc-tf'));
+  assert.ok(admJs.includes('12H') && admJs.includes('45M') && admJs.includes('adm-gen-tf'));
+  assert.ok(dashHtml.includes('20261215m') && admHtml.includes('20261215m'));
 });
 
 console.log(`\nALL ${passed} VERIFICATION CHECKS PASSED.`);

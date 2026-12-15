@@ -398,13 +398,21 @@ class SignalEngineService
     private static function expirySecondsForTf(string $tf): int
     {
         return match (strtoupper($tf)) {
+            '1M' => 1800,
+            '3M' => 3600,
             '5M' => 7200,
             '15M' => 14400,
             '30M' => 28800,
+            '45M' => 32400,
             '1H' => 43200,
+            '2H' => 86400,
             '4H' => 172800,
+            '6H' => 216000,
+            '8H' => 259200,
+            '12H' => 345600,
             'D1' => 604800,
             'W1' => 1209600,
+            'MN' => 2592000,
             default => 43200,
         };
     }

@@ -9,28 +9,20 @@ function handle_trading_routes(string $method, string $route): bool
 {
     // --- Public Markets & Timeframes Config ---
     if ($route === 'config/trading' && $method === 'GET') {
+        SchemaHelper::ensureTimeframesCatalog();
         $markets = Database::fetchAll('SELECT market_code, market_name, instruments_json FROM market_configs WHERE is_enabled = 1 ORDER BY sort_order ASC');
         foreach ($markets as &$m) {
             $m['instruments'] = json_decode((string)$m['instruments_json'], true) ?: [];
             unset($m['instruments_json']);
         }
-        $timeframes = Database::fetchAll('SELECT tf_code, tf_label, tf_minutes FROM timeframe_configs WHERE is_enabled = 1 ORDER BY sort_order ASC');
-        $hasMn = false;
-        foreach ($timeframes as $tf) {
-            if (strtoupper((string)$tf['tf_code']) === 'MN') {
-                $hasMn = true;
-                break;
-            }
-        }
-        if (!$hasMn) {
-            $timeframes[] = ['tf_code' => 'MN', 'tf_label' => 'Monthly', 'tf_minutes' => 43200];
-        }
+        $timeframes = Database::fetchAll('SELECT tf_code, tf_label, tf_minutes FROM timeframe_configs WHERE is_enabled = 1 ORDER BY tf_minutes ASC, sort_order ASC');
         require_once dirname(__DIR__) . '/config/config.php';
         $maxUploadBytes = (int)(hv_config()['app']['max_upload_bytes'] ?? 8388608);
         $concepts = Database::fetchAll('SELECT concept_key, category, name, short_code, is_enabled, annotation_color FROM trading_concepts ORDER BY sort_order ASC');
         Response::success([
             'markets' => $markets,
             'timeframes' => $timeframes,
+            'supported_timeframes' => MarketDataService::SUPPORTED_TIMEFRAMES,
             'concepts' => $concepts,
             'max_upload_bytes' => $maxUploadBytes,
             'max_upload_mb' => (int)round($maxUploadBytes / 1048576),
@@ -432,8 +424,8 @@ function handle_trading_routes(string $method, string $route): bool
         Response::success(array_map(static fn($r) => SignalEngineService::formatSignalRow($r), $rows));
     }
 
-    // Secure Signal & Live Feed Media Streamer
-    if (preg_match('#^signals/media/(live|admin)/([a-f0-9\-]{36})$#i', $route, $m) && $method === 'GET') {
+    // Secure Signal & Feed Media Streamer (anonymized 'item' route + legacy 'live'/'admin' aliases)
+    if (preg_match('#^signals/media/(item|live|admin)/([a-f0-9\-]{36})$#i', $route, $m) && $method === 'GET') {
         $user = Auth::requireUser();
         AccessControlService::enforce($user, 'trading_signals');
         SchemaHelper::ensureSignalsSchema();
@@ -444,27 +436,29 @@ function handle_trading_routes(string $method, string $route): bool
         $mime = 'application/octet-stream';
         $filename = null;
 
-        if ($kind === 'live') {
+        if ($kind === 'live' || $kind === 'item') {
             $row = Database::fetchOne(
                 'SELECT media_local_path, media_mime, media_filename FROM live_signal_messages WHERE uuid = ? LIMIT 1',
                 [$uuid]
             );
-            if ($row === null || empty($row['media_local_path'])) {
-                Response::error('Media not found.', 404);
+            if ($row !== null && !empty($row['media_local_path'])) {
+                $relPath = (string)$row['media_local_path'];
+                $mime = (string)($row['media_mime'] ?: 'application/octet-stream');
+                $filename = $row['media_filename'] ?: null;
             }
-            $relPath = (string)$row['media_local_path'];
-            $mime = (string)($row['media_mime'] ?: 'application/octet-stream');
-            $filename = $row['media_filename'] ?: null;
-        } else {
+        }
+        if ($relPath === '' && ($kind === 'admin' || $kind === 'item')) {
             $row = Database::fetchOne(
                 'SELECT chart_image_path, chart_image_mime, status FROM trading_signals WHERE uuid = ? LIMIT 1',
                 [$uuid]
             );
-            if ($row === null || empty($row['chart_image_path']) || ($row['status'] !== 'approved' && !Auth::isAdmin($user))) {
-                Response::error('Signal image not found.', 404);
+            if ($row !== null && !empty($row['chart_image_path']) && ($row['status'] === 'approved' || Auth::isAdmin($user))) {
+                $relPath = (string)$row['chart_image_path'];
+                $mime = (string)($row['chart_image_mime'] ?: 'image/png');
             }
-            $relPath = (string)$row['chart_image_path'];
-            $mime = (string)($row['chart_image_mime'] ?: 'image/png');
+        }
+        if ($relPath === '') {
+            Response::error('Media not found.', 404);
         }
 
         $baseDir = realpath(UPLOAD_PATH . DIRECTORY_SEPARATOR . 'signals');
@@ -481,6 +475,132 @@ function handle_trading_routes(string $method, string $route): bool
         }
         readfile($absPath);
         exit;
+    }
+
+    // SECTION 1: ALL SIGNALS — UNIFIED CHRONOLOGICAL FEED (Telegram + WhatsApp + Admin Signals, NO source metadata exposed)
+    if ($route === 'signals/unified-feed' && $method === 'GET') {
+        $user = Auth::requireUser();
+        AccessControlService::enforce($user, 'trading_signals');
+        SchemaHelper::ensureSignalsSchema();
+
+        $q = strtolower(trim((string)($_GET['q'] ?? '')));
+        $dirFilter = strtoupper(trim((string)($_GET['direction'] ?? 'ALL')));
+        $stFilter = strtoupper(trim((string)($_GET['trade_status'] ?? 'ALL')));
+        $page = max(1, (int)($_GET['page'] ?? 1));
+        $limit = max(5, min(50, (int)($_GET['limit'] ?? 15)));
+
+        // Fetch incoming messages (never selecting or exposing sender/source identity in customer response)
+        $msgRows = Database::fetchAll(
+            'SELECT uuid, message_text, caption_text, media_type, media_mime, media_filename, media_local_path, external_timestamp, created_at
+             FROM live_signal_messages
+             ORDER BY COALESCE(external_timestamp, created_at) DESC, id DESC LIMIT 250'
+        );
+
+        // Fetch manually published Admin signals (strictly excluding market_engine AI signals)
+        $admRows = Database::fetchAll(
+            "SELECT uuid, market_code, instrument, timeframe, direction, signal_classification, entry_price, entry_zone, stop_loss, take_profit_1, take_profit_2, take_profit_3, risk_reward_ratio, rationale, risk_note, formatted_message, chart_image_path, is_pinned, trade_status, expires_at, published_at, created_at
+             FROM trading_signals
+             WHERE status = 'approved' AND source = 'manual'
+             ORDER BY COALESCE(published_at, created_at) DESC, id DESC LIMIT 250"
+        );
+
+        $combined = [];
+        foreach ($msgRows as $m) {
+            $tsStr = (string)($m['external_timestamp'] ?: $m['created_at']);
+            $tsUnix = strtotime($tsStr . ' UTC') ?: strtotime($tsStr) ?: 0;
+            $combined[] = [
+                'uuid' => $m['uuid'],
+                'item_kind' => 'message',
+                'message_text' => $m['message_text'],
+                'caption_text' => $m['caption_text'],
+                'media_type' => $m['media_type'] ?: 'none',
+                'media_filename' => $m['media_filename'],
+                'media_url' => !empty($m['media_local_path']) ? ('/api/signals/media/item/' . $m['uuid']) : null,
+                'timestamp_utc' => $tsStr,
+                '_sort_ts' => $tsUnix,
+            ];
+        }
+
+        foreach ($admRows as $a) {
+            $fmt = SignalEngineService::formatSignalRow($a);
+            $tsStr = (string)($a['published_at'] ?: $a['created_at']);
+            $tsUnix = strtotime($tsStr . ' UTC') ?: strtotime($tsStr) ?: 0;
+            $combined[] = [
+                'uuid' => $fmt['uuid'],
+                'item_kind' => 'structured',
+                'market_code' => $fmt['market_code'],
+                'instrument' => $fmt['instrument'],
+                'timeframe' => $fmt['timeframe'],
+                'direction' => $fmt['signal_classification'],
+                'entry_price' => $fmt['entry_price'],
+                'entry_zone' => $fmt['entry_zone'],
+                'stop_loss' => $fmt['stop_loss'],
+                'take_profit_1' => $fmt['take_profit_1'],
+                'take_profit_2' => $fmt['take_profit_2'],
+                'take_profit_3' => $fmt['take_profit_3'],
+                'risk_reward_ratio' => $fmt['risk_reward_ratio'],
+                'analysis_text' => $fmt['formatted_message'] ?: $fmt['rationale'],
+                'risk_note' => $fmt['risk_note'],
+                'lifecycle_status' => $fmt['lifecycle_status'],
+                'is_pinned' => !empty($fmt['is_pinned']),
+                'media_type' => !empty($a['chart_image_path']) ? 'image' : 'none',
+                'media_url' => !empty($a['chart_image_path']) ? ('/api/signals/media/item/' . $fmt['uuid']) : null,
+                'timestamp_utc' => $tsStr,
+                '_sort_ts' => $tsUnix,
+            ];
+        }
+
+        // Strict filters
+        $filtered = array_values(array_filter($combined, static function ($it) use ($q, $dirFilter, $stFilter) {
+            if ($dirFilter !== 'ALL') {
+                if (($it['item_kind'] ?? '') !== 'structured' || strtoupper((string)($it['direction'] ?? '')) !== $dirFilter) {
+                    return false;
+                }
+            }
+            if ($stFilter !== 'ALL') {
+                if (($it['item_kind'] ?? '') !== 'structured' || strtoupper((string)($it['lifecycle_status'] ?? '')) !== $stFilter) {
+                    return false;
+                }
+            }
+            if ($q !== '') {
+                $haystack = strtolower(implode(' ', [
+                    (string)($it['instrument'] ?? ''),
+                    (string)($it['market_code'] ?? ''),
+                    (string)($it['timeframe'] ?? ''),
+                    (string)($it['analysis_text'] ?? ''),
+                    (string)($it['message_text'] ?? ''),
+                    (string)($it['caption_text'] ?? ''),
+                    (string)($it['risk_note'] ?? ''),
+                ]));
+                if (!str_contains($haystack, $q)) {
+                    return false;
+                }
+            }
+            return true;
+        }));
+
+        // Pure chronological sorting: newest first across all combined messages & signals
+        usort($filtered, static fn($a, $b) => ($b['_sort_ts'] <=> $a['_sort_ts']) ?: strcmp((string)$b['uuid'], (string)$a['uuid']));
+
+        $total = count($filtered);
+        $totalPages = max(1, (int)ceil($total / $limit));
+        $page = min($page, $totalPages);
+        $slice = array_slice($filtered, ($page - 1) * $limit, $limit);
+        foreach ($slice as &$row) {
+            unset($row['_sort_ts']);
+        }
+        unset($row);
+
+        Response::success([
+            'items' => $slice,
+            'pagination' => [
+                'page' => $page,
+                'limit' => $limit,
+                'total' => $total,
+                'total_pages' => $totalPages,
+            ],
+            'server_utc' => gmdate('Y-m-d H:i:s') . ' UTC',
+        ]);
     }
 
     // SECTION 1: LIVE MESSAGE FEED (Telegram Channel/Group, Telegram Bot & WhatsApp Cloud API)
