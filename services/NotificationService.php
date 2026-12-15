@@ -103,7 +103,7 @@ class NotificationService
         // Insert per-user in-app notifications idempotently
         $inAppSent = 0;
         if ($userIds !== []) {
-            $pdo = Database::connection();
+            $pdo = Database::getConnection();
             $stmt = $pdo->prepare(
                 'INSERT IGNORE INTO notifications (
                     user_id, category, notification_type, title, message,
@@ -144,7 +144,7 @@ class NotificationService
                     'campaign_uuid' => $campaignUuid,
                 ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
 
-                $pdo = Database::connection();
+                $pdo = Database::getConnection();
                 $qStmt = $pdo->prepare(
                     'INSERT IGNORE INTO push_delivery_queue (campaign_id, subscription_id, user_id, payload_json, status, next_retry_at)
                      VALUES (?, ?, ?, ?, "pending", UTC_TIMESTAMP())'

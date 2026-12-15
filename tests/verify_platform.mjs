@@ -634,7 +634,7 @@ check('Migration 010, WebPushService, NotificationService, Service Worker & VAPI
   assert.ok(mig10.includes('notification_campaigns') && mig10.includes('push_subscriptions') && mig10.includes('push_delivery_queue') && mig10.includes('uq_notif_user_event'));
   assert.ok(wp.includes('encryptAes128GcmPayload') && wp.includes('createVapidJwt') && wp.includes('sendToSubscription') && wp.includes('validateSubscriptionPayload'));
   assert.ok(ns.includes('dispatchCampaign') && ns.includes('notifySignalEvent') && ns.includes('processPushQueue'));
-  assert.ok(ns.includes("account_status = 'active'") && !ns.includes("WHERE status = 'active'"));
+  assert.ok(ns.includes("account_status = 'active'") && !ns.includes("WHERE status = 'active'") && !ns.includes('Database::connection('));
   assert.ok(sw.includes("addEventListener('push'") && sw.includes("addEventListener('notificationclick'") && sw.includes('HV_OPEN_URL'));
   assert.ok(envEx.includes('VAPID_PUBLIC_KEY') && envEx.includes('VAPID_PRIVATE_KEY') && cfg.includes("'web_push'"));
   assert.ok(ht.includes('sw.js') && ht.includes('Service-Worker-Allowed'));
