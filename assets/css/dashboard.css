@@ -120,16 +120,18 @@ body.hv-sidebar-collapsed .fv-shell {
 }
 
 .fv-sidebar-top .hv-brand-mark {
-  width: 28px;
-  height: 28px;
-  border-radius: 7px;
-  background: linear-gradient(145deg, #131c2e, #0c121f);
+  width: 30px;
+  height: 30px;
+  border-radius: 6px;
+  background: #000000;
   border: 1px solid var(--border-strong);
-  color: #f8fafc;
+  color: #ffffff;
+  padding: 0;
+  overflow: hidden;
 }
 
 body.hv-dash-light .fv-sidebar-top .hv-brand-mark {
-  background: #0f172a;
+  background: #000000;
   color: #ffffff;
 }
 

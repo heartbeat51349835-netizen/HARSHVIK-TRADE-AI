@@ -15,12 +15,7 @@
     { href: '/contact.html', label: 'Contact' },
   ];
 
-  const brandSvg = `
-    <svg width="16" height="16" viewBox="0 0 64 64" fill="none" aria-hidden="true">
-      <path d="M10 47V17M10 32H28M28 17V47" stroke="currentColor" stroke-width="5.2" stroke-linecap="square" stroke-linejoin="miter"/>
-      <path d="M54 24V17H36V47H54V32" stroke="currentColor" stroke-width="5.2" stroke-linecap="square" stroke-linejoin="miter"/>
-      <path d="M44 32H54" stroke="#22C55E" stroke-width="5.2" stroke-linecap="square"/>
-    </svg>`;
+  const brandSvg = `<img src="/assets/images/brand-icon.png?v=20261215p" alt="HARSHVIK GROUP" class="hv-brand-icon-img" width="30" height="30" />`;
 
   const headerTarget = document.getElementById('hv-public-header');
   if (headerTarget) {

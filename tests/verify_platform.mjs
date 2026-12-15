@@ -67,7 +67,7 @@ const requiredFiles = [
   'services/SmsOtpService.php', 'services/GoogleOAuthService.php', 'services/RazorpayService.php', 'services/GeminiService.php', 'services/OpenAIService.php', 'services/MarketDataService.php',
   'api/index.php', 'api/routes_auth.php', 'api/routes_billing.php', 'api/routes_ai.php', 'api/routes_trading.php', 'api/routes_admin.php',
   'assets/css/theme.css', 'assets/css/dashboard.css', 'assets/js/api.js', 'assets/js/calculators.js', 'assets/js/annotator.js', 'assets/js/public-shell.js', 'assets/js/dashboard.js', 'assets/js/admin.js',
-  'assets/images/hero-terminal.jpg', 'assets/images/ai-vision-scan.jpg', 'assets/images/smc-architecture.jpg', 'assets/images/favicon.svg', 'assets/images/logo-hg.svg',
+  'assets/images/hero-terminal.jpg', 'assets/images/ai-vision-scan.jpg', 'assets/images/smc-architecture.jpg', 'assets/images/favicon.svg', 'assets/images/logo-hg.svg', 'assets/images/brand-icon.png', 'assets/images/favicon-32.png', 'assets/images/favicon-64.png', 'assets/images/apple-touch-icon.png',
   'index.html', 'platform.html', 'about.html', 'ai-analysis.html', 'signals.html', 'features.html', 'tools.html', 'academy.html', 'pricing.html', 'how-it-works.html',
   'contact.html', 'faq.html', 'login.html', 'register.html', 'admin-login.html', 'terms.html', 'privacy.html', 'risk-disclaimer.html',
   'dashboard/index.html', 'admin/index.html',
@@ -364,14 +364,20 @@ check('Top header removes Alerts, Journal, Bookmarks shortcuts without leaving e
   assert.ok(!dashHtml.includes('hv-nav-links'));
   assert.ok(!dashHtml.includes('>Alerts<') && !dashHtml.includes('>Journal<') && !dashHtml.includes('>Bookmarks<'));
 });
-check('New geometric HG monogram logo and favicon are deployed consistently', () => {
-  const hgPath = 'M54 24V17H36V47H54V32';
-  for (const rel of ['assets/images/logo-hg.svg', 'assets/js/public-shell.js', 'dashboard/index.html', 'admin/index.html', 'login.html', 'register.html', 'admin-login.html']) {
+check('Framed geometric HG monogram logo and favicon icons are deployed consistently', () => {
+  const hgVectorPath = 'M17 33H36V16H47V22';
+  for (const rel of ['assets/images/logo-hg.svg', 'assets/images/favicon.svg']) {
     const txt = fs.readFileSync(path.join(root, rel), 'utf8');
-    assert.ok(txt.includes(hgPath), `Missing updated HG monogram in ${rel}`);
+    assert.ok(txt.includes(hgVectorPath), `Missing updated framed HG monogram vector in ${rel}`);
   }
-  const fav = fs.readFileSync(path.join(root, 'assets/images/favicon.svg'), 'utf8');
-  assert.ok(fav.includes('M51 24.5V19H36V45H51V32'));
+  for (const rel of ['assets/js/public-shell.js', 'dashboard/index.html', 'admin/index.html', 'login.html', 'register.html', 'admin-login.html']) {
+    const txt = fs.readFileSync(path.join(root, rel), 'utf8');
+    assert.ok(txt.includes('/assets/images/brand-icon.png'), `Missing brand-icon.png in ${rel}`);
+  }
+  for (const rel of ['index.html', 'dashboard/index.html', 'admin/index.html', 'login.html', 'register.html', 'admin-login.html']) {
+    const txt = fs.readFileSync(path.join(root, rel), 'utf8');
+    assert.ok(txt.includes('favicon-64.png') && txt.includes('apple-touch-icon.png'), `Missing PNG/Apple favicons in ${rel}`);
+  }
 });
 check('Sidebar hierarchy distinguishes Workspace, Markets & Tools, Account and uses circular user initials avatar', () => {
   const dashHtml = fs.readFileSync(path.join(root, 'dashboard/index.html'), 'utf8');
@@ -613,7 +619,7 @@ check('Frontend Dashboard & Admin support single clean 15-timeframe dropdown per
   assert.ok(dashJs.includes("'720'") && dashJs.includes("'240'") && dashJs.includes("'45'") && dashJs.includes("mount.dataset.tvKey"));
   assert.ok(dashJs.includes('an-set-def-tf') && dashJs.includes('sig-gen-tf') && dashJs.includes('bt-tf') && dashJs.includes('sc-tf'));
   assert.ok(admJs.includes('12H') && admJs.includes('45M') && admJs.includes('adm-gen-tf'));
-  assert.ok(dashHtml.includes('20261215n') && admHtml.includes('20261215m'));
+  assert.ok(dashHtml.includes('20261215p') && admHtml.includes('20261215p'));
 });
 
 console.log(`\nALL ${passed} VERIFICATION CHECKS PASSED.`);

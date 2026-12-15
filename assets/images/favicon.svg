@@ -1,7 +1,16 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
-  <rect width="64" height="64" rx="14" fill="#090A0C"/>
-  <rect x="1.5" y="1.5" width="61" height="61" rx="12.5" stroke="#262930" stroke-width="2"/>
-  <path d="M13 45V19M13 32H28M28 19V45" stroke="#F4F4F6" stroke-width="4.5" stroke-linecap="square" stroke-linejoin="miter"/>
-  <path d="M51 24.5V19H36V45H51V32" stroke="#F4F4F6" stroke-width="4.5" stroke-linecap="square" stroke-linejoin="miter"/>
-  <path d="M43 32H51" stroke="#22C55E" stroke-width="4.5" stroke-linecap="square"/>
+  <rect width="64" height="64" rx="10" fill="#000000"/>
+  <g stroke="#FFFFFF" stroke-width="1.7" stroke-linecap="square" stroke-linejoin="miter">
+    <path d="M5 9V5H9M55 5H59V9M5 55V59H9M55 59H59V55"/>
+    <path d="M5 11.5H5.5A6.5 6.5 0 0 0 11.5 5H52.5A6.5 6.5 0 0 0 58.5 11.5H59M5 52.5H5.5A6.5 6.5 0 0 1 11.5 59H52.5A6.5 6.5 0 0 1 58.5 52.5H59"/>
+    <path d="M5 11.5V52.5M59 11.5V52.5"/>
+    <path d="M8.5 18V8.5H18M46 8.5H55.5V18M8.5 46V55.5H18M46 55.5H55.5V46"/>
+  </g>
+  <g stroke="#FFFFFF" stroke-width="3.2" stroke-linecap="square" stroke-linejoin="miter">
+    <path d="M17 15V49"/>
+    <path d="M27.5 15V28.5"/>
+    <path d="M27.5 33V49"/>
+    <path d="M17 33H36V16H47V22"/>
+    <path d="M41 33H47V48H36V37"/>
+  </g>
 </svg>
