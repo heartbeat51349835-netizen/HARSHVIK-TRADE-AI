@@ -5,9 +5,9 @@
 (function () {
   const path = window.location.pathname.split('/').pop() || 'index.html';
   const navItems = [
-    { href: '/index.html', label: 'Home' },
+    { href: '/', label: 'Home' },
     { href: '/platform.html', label: 'Platform' },
-    { href: '/ai-analysis.html', label: 'AI Intelligence' },
+    { href: '/ai-analysis.html', label: 'HARSHVIK AI' },
     { href: '/signals.html', label: 'Trading Signals' },
     { href: '/tools.html', label: 'Trading Tools' },
     { href: '/academy.html', label: 'Academy' },
@@ -26,14 +26,14 @@
   if (headerTarget) {
     headerTarget.innerHTML = `
       <header class="hv-topbar">
-        <a href="/index.html" class="hv-brand" aria-label="HARSHVIK GROUP Home">
+        <a href="/" class="hv-brand" aria-label="HARSHVIK GROUP Home">
           <span class="hv-brand-mark">${brandSvg}</span>
           <span>HARSHVIK GROUP</span>
         </a>
 
         <nav id="hv-pub-nav" class="hv-nav-links" aria-label="Main Navigation">
           ${navItems.map(item => {
-            const active = ('/' + path) === item.href || (path === '' && item.href === '/index.html');
+            const active = ('/' + path) === item.href || ((path === '' || path === 'index.html') && item.href === '/');
             return `<a href="${item.href}" class="hv-nav-link ${active ? 'active' : ''}">${item.label}</a>`;
           }).join('')}
           <a href="/register.html" id="hv-mobile-cta" class="hv-nav-link hv-mobile-only">Get Started</a>
@@ -83,9 +83,9 @@
                 <span>HARSHVIK GROUP</span>
               </div>
               <p style="color:var(--text-muted); font-size:13px; margin:0 0 12px;">
-                Trade Smarter. Analyze Better. AI-powered chart intelligence, structured signals, calculators, and trading education.
+                HARSHVIK AI — Intelligent Trading. Smarter Decisions. AI-powered chart analysis, live market signals, trading tools, and structured education by HARSHVIK GROUP.
               </p>
-              <span class="hv-badge">HARSHVIK GROUP Platform</span>
+              <span class="hv-badge">HARSHVIK AI &bull; by HARSHVIK GROUP</span>
             </div>
             <div>
               <div class="hv-micro-label" style="margin-bottom:10px;">Platform</div>

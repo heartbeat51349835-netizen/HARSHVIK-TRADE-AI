@@ -8,9 +8,14 @@ ServerSignature Off
 <IfModule mod_rewrite.c>
     RewriteEngine On
 
-    # Enforce HTTPS in production (uncomment when SSL active on Hostinger)
-    # RewriteCond %{HTTPS} !=on
-    # RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [L,R=301]
+    # Enforce HTTPS canonical redirect (proxy-safe for Hostinger / Cloudflare)
+    RewriteCond %{HTTPS} !=on
+    RewriteCond %{HTTP:X-Forwarded-Proto} !https [NC]
+    RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [L,R=301]
+
+    # Canonicalize non-www /index.html requests to /
+    RewriteCond %{THE_REQUEST} \s/+index\.html[\s?] [NC]
+    RewriteRule ^index\.html$ https://%{HTTP_HOST}/ [L,R=301]
 
     # Block access to sensitive config, database, storage, tests, and internals
     RewriteRule ^(\.env|\.git|config/|database/|core/|services/|storage/|tests/) - [F,L,NC]

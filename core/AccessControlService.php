@@ -234,6 +234,13 @@ class AccessControlService
             'SELECT * FROM features_catalog WHERE feature_key = ? LIMIT 1',
             [$featureKey]
         );
+        if ($feature === null && class_exists('SchemaHelper')) {
+            SchemaHelper::ensureFeaturesCatalog();
+            $feature = Database::fetchOne(
+                'SELECT * FROM features_catalog WHERE feature_key = ? LIMIT 1',
+                [$featureKey]
+            );
+        }
         if ($feature === null) {
             if (in_array($featureKey, self::PASSIVE_FEATURES, true)) {
                 $feature = [

@@ -868,10 +868,18 @@ function handle_admin_routes(string $method, string $route): bool
             "SELECT id, feature_key, provider, model, latency_ms, created_at
              FROM api_usage_logs WHERE status = 'error' ORDER BY id DESC LIMIT 40"
         );
+        $providerMode = MarketDataService::getActiveProviderMode();
+        $signalStats = [
+            'total_signals' => (int)(Database::fetchOne('SELECT COUNT(*) AS c FROM trading_signals')['c'] ?? 0),
+            'live_engine_signals' => (int)(Database::fetchOne("SELECT COUNT(*) AS c FROM trading_signals WHERE source = 'market_engine'")['c'] ?? 0),
+            'signals_feature_enabled' => (int)(Database::fetchOne("SELECT is_enabled FROM features_catalog WHERE feature_key = 'trading_signals' LIMIT 1")['is_enabled'] ?? 1) === 1,
+        ];
         Response::success([
+            'provider_mode' => $providerMode,
+            'signal_stats' => $signalStats,
             'integrations' => [
-                ['name' => 'Gemini Vision AI', 'configured' => GeminiService::isConfigured(), 'mode' => GeminiService::isConfigured() ? 'Connected' : 'Missing Key'],
-                ['name' => 'Twelve Data (Live Quotes / Scanner)', 'configured' => ($md['twelve_data_key'] ?? '') !== '', 'mode' => ($md['twelve_data_key'] ?? '') !== '' ? 'Live Feed Connected' : 'Demo Mode'],
+                ['name' => 'Gemini Vision & Assistant AI', 'configured' => GeminiService::isConfigured(), 'mode' => GeminiService::isConfigured() ? 'Connected' : 'Missing Key'],
+                ['name' => 'Market Data Feeds (Kraken / Yahoo / Twelve Data)', 'configured' => $providerMode !== 'disabled', 'mode' => strtoupper($providerMode) . (($md['twelve_data_key'] ?? '') !== '' ? ' + Twelve Data Key' : ' (Verified Public Feeds)')],
                 ['name' => 'Finnhub (Economic Calendar)', 'configured' => ($md['finnhub_key'] ?? '') !== '', 'mode' => ($md['finnhub_key'] ?? '') !== '' ? 'Live Feed Connected' : 'Not Connected'],
                 ['name' => 'TradingEconomics Calendar', 'configured' => ($md['trading_economics_key'] ?? '') !== '', 'mode' => ($md['trading_economics_key'] ?? '') !== '' ? 'Configured' : 'Not Connected'],
                 ['name' => 'MessageCentral VerifyNow (SMS OTP)', 'configured' => ($sms['mc_customer_id'] ?? '') !== '', 'mode' => ($sms['mc_customer_id'] ?? '') !== '' ? 'Configured' : 'Missing Key'],
@@ -881,6 +889,38 @@ function handle_admin_routes(string $method, string $route): bool
             ],
             'error_logs' => $recentErrors,
         ]);
+    }
+
+    if ($route === 'admin/market-provider' && $method === 'POST') {
+        $b = Security::readJsonBody();
+        $mode = strtolower(trim((string)($b['provider_mode'] ?? 'auto')));
+        if (!in_array($mode, ['auto', 'twelve_data', 'public_feeds', 'disabled'], true)) {
+            Response::error('Invalid market data provider mode.', 422);
+        }
+        Database::execute(
+            'INSERT INTO website_settings (setting_key, setting_value, setting_group) VALUES ("market_data_provider", ?, "integrations")
+             ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)',
+            [$mode]
+        );
+        if (isset($b['trading_signals_enabled'])) {
+            SchemaHelper::ensureFeaturesCatalog();
+            $sigEn = !empty($b['trading_signals_enabled']) ? 1 : 0;
+            Database::execute('UPDATE features_catalog SET is_enabled = ? WHERE feature_key = "trading_signals"', [$sigEn]);
+        }
+        AuditLogger::log((int)$admin['id'], $admin['role_slug'], 'admin_market_provider_updated', 'settings', 'market_data', ['provider_mode' => $mode]);
+        Response::success(['provider_mode' => $mode], 'Market data provider configuration saved.');
+    }
+
+    if ($route === 'admin/signals/generate' && $method === 'POST') {
+        $b = Security::readJsonBody();
+        $inst = Security::sanitizeText((string)($b['instrument'] ?? 'XAUUSD'), 64) ?: 'XAUUSD';
+        $tf = strtoupper(Security::sanitizeText((string)($b['timeframe'] ?? '1H'), 16) ?: '1H');
+        $gen = SignalEngineService::generateAndStoreSignal($inst, $tf, (int)$admin['id'], true);
+        if (empty($gen['ok'])) {
+            Response::error((string)($gen['message'] ?? 'Live market data unavailable.'), 503, 'LIVE_MARKET_DATA_UNAVAILABLE');
+        }
+        AuditLogger::log((int)$admin['id'], $admin['role_slug'], 'admin_quant_signal_generated', 'signal', (string)$gen['signal']['uuid'], ['instrument' => $inst, 'timeframe' => $tf]);
+        Response::success($gen, 'Live technical signal generated.');
     }
 
     return false;

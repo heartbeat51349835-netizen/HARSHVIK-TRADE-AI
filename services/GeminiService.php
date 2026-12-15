@@ -428,59 +428,234 @@ class GeminiService
     }
 
     /**
-     * Context-Aware AI Trading Assistant & Chart Intelligence Follow-Up Q&A
+     * Context-Aware AI Trading Assistant & General / Chart-Linked Conversational AI
      */
     public static function chatAssistant(
         array $historyMessages,
         string $userMessage,
         ?array $linkedAnalysisReport,
         int $userId,
-        bool $isTestRecord = false
+        bool $isTestRecord = false,
+        ?array $uploadedImage = null
     ): array {
         self::requireConfigured();
 
         $aiCfg = self::getActiveConfig();
         $inst = $aiCfg['instruction'];
         $enabledNames = array_map(static fn($c) => $c['name'] . ' (' . $c['short_code'] . ')', $aiCfg['enabled_concepts']);
+        $lang = trim((string)($inst['ai_language'] ?? 'English')) ?: 'English';
 
-        $sys = "You are HARSHVIK GROUP ASSISTANT, a disciplined institutional SMC & ICT trading intelligence mentor.\n" .
-            "Administrator Methodology: {$inst['methodology_name']}\n" .
-            "Administrator Rules: {$inst['system_instructions']}\n" .
-            "Enabled Concepts ONLY: " . implode(', ', $enabledNames) . "\n" .
-            "Response Length Mode: {$inst['response_length']} | Language: {$inst['ai_language']}\n" .
-            "Rules: Never guarantee profits. Never invent market prices. Be structured, concise, and rule-based. " .
-            "If asked about an uploaded chart analysis below, reference ONLY the verified structures in that report.";
+        $sysParts = [
+            "You are HARSHVIK AI, an intelligent trading research, SMC/ICT education, and chart interpretation assistant created by HARSHVIK GROUP (Positioning: \"HARSHVIK AI — Intelligent Trading. Smarter Decisions.\").",
+            "Language: {$lang}.",
+            "Response Style: Communicate in natural, clear, well-structured Markdown (use concise headings, bullet points, bold emphasis, and inline code for numeric examples). NEVER return raw JSON schemas, NEVER output {\"image_quality\": ...}, and NEVER output \"Not Identifiable from the uploaded chart.\" during general conversation without a chart image.",
+            "Conversational Capabilities:",
+            "1. Greetings & general questions: Respond warmly and professionally (e.g. if greeted with 'Hello', welcome the trader to HARSHVIK AI and ask how you can assist).",
+            "2. Trading education & concepts: Explain SMC & ICT (BOS, CHoCH, Order Blocks, Fair Value Gaps, Liquidity Sweeps, Inducement, Market Structure), Forex, Crypto, Gold (XAUUSD), Stocks/Indices, technical indicators, TradingView workflows, risk management, position sizing, and trading psychology clearly with practical examples.",
+            "3. Follow-up awareness: Maintain continuity across prior turns in this thread.",
+            "4. Integrity rules: Never guarantee profits, never invent live market prices, and clearly separate confirmed facts from possible interpretations.",
+            "5. Administrator enabled concepts for reference: " . implode(', ', $enabledNames) . ".",
+        ];
 
-        if ($linkedAnalysisReport !== null) {
-            $sys .= "\n\nACTIVE LINKED CHART ANALYSIS CONTEXT:\n" . json_encode($linkedAnalysisReport, JSON_UNESCAPED_UNICODE);
+        // Check if user asks about a live market instrument (e.g. XAUUSD daily bias)
+        $detected = self::detectInstrumentQuery($userMessage);
+        if ($detected !== null && $uploadedImage === null) {
+            try {
+                $eval = SignalEngineService::evaluateTechnicals($detected['symbol'], $detected['timeframe']);
+                if (!empty($eval['is_live'])) {
+                    $ind = $eval['indicators'] ?? [];
+                    $sysParts[] = sprintf(
+                        "\nVERIFIED LIVE MARKET DATA SNAPSHOT (%s %s via %s as of %s):\n- Spot Price: %s\n- Technical Trend: %s\n- EMA 20: %s | EMA 50: %s | RSI(14): %s | ATR(14): %s\n- Range: %s to %s (%s)\n- Conditions: %s\nInstruction: Use these real factual metrics when explaining %s bias/structure, cite the UTC timestamp and provider honestly, and distinguish factual indicators from structural interpretation.",
+                        $eval['instrument'],
+                        $eval['timeframe'],
+                        $eval['data_source'],
+                        $eval['data_timestamp'],
+                        $eval['entry_price'],
+                        $eval['trend'],
+                        $ind['ema20'] ?? '',
+                        $ind['ema50'] ?? '',
+                        $ind['rsi14'] ?? '',
+                        $ind['atr14'] ?? '',
+                        $ind['range_low'] ?? '',
+                        $ind['range_high'] ?? '',
+                        $eval['flags']['range_zone'] ?? '',
+                        implode('; ', array_slice((array)($eval['conditions'] ?? []), 0, 5)),
+                        $eval['instrument']
+                    );
+                } else {
+                    $sysParts[] = "\nLIVE MARKET DATA STATUS FOR {$detected['symbol']}: Currently unavailable (" . ($eval['message'] ?? 'feed unreachable') . "). Instruction: Clearly inform the user that live price data for {$detected['symbol']} is currently unavailable without fabricating prices, while explaining the analytical bias methodology clearly.";
+                }
+            } catch (Throwable) {
+            }
+        }
+
+        if ($uploadedImage !== null) {
+            $sysParts[] = "\nATTACHED CHART SCREENSHOT MODE:\n- Inspect the uploaded image carefully.\n- Identify symbol, timeframe, and visible price levels ONLY when legible.\n- Explain market structure, BOS, CHoCH, FVG, Order Blocks, and liquidity ONLY when visually supported by the chart.\n- Explicitly distinguish Confirmed Observations from Possible Interpretations.\n- Never fabricate hidden levels. If the image is blurry, blank, cropped, or not a readable chart, politely ask the user to upload a clearer chart screenshot. Respond strictly in readable Markdown prose, NOT JSON.";
+        } elseif ($linkedAnalysisReport !== null) {
+            $sysParts[] = "\nLINKED SAVED CHART ANALYSIS CONTEXT:\nThe user linked a saved analysis for {$linkedAnalysisReport['instrument']} ({$linkedAnalysisReport['timeframe']}, Market: {$linkedAnalysisReport['market']}, Bias: {$linkedAnalysisReport['bias']}).\n" .
+                "Reference only the verified findings below when answering questions about this chart, and convert them into natural readable explanation (do NOT echo raw JSON):\n" .
+                json_encode($linkedAnalysisReport['report'] ?? $linkedAnalysisReport, JSON_UNESCAPED_UNICODE);
         }
 
         $contents = [];
-        foreach (array_slice($historyMessages, -12) as $msg) {
+        foreach (array_slice($historyMessages, -16) as $msg) {
             $role = (($msg['role'] ?? 'user') === 'assistant') ? 'model' : 'user';
             $text = trim((string)($msg['content'] ?? ''));
             if ($text !== '') {
                 $contents[] = ['role' => $role, 'parts' => [['text' => $text]]];
             }
         }
-        $contents[] = ['role' => 'user', 'parts' => [['text' => $userMessage]]];
+
+        $userParts = [['text' => $userMessage]];
+        if ($uploadedImage !== null && !empty($uploadedImage['abs_path']) && is_readable((string)$uploadedImage['abs_path'])) {
+            $bin = @file_get_contents((string)$uploadedImage['abs_path']);
+            if ($bin !== false && $bin !== '') {
+                $userParts[] = [
+                    'inline_data' => [
+                        'mime_type' => (string)($uploadedImage['mime_type'] ?? 'image/png'),
+                        'data' => base64_encode($bin),
+                    ],
+                ];
+            }
+        }
+        $contents[] = ['role' => 'user', 'parts' => $userParts];
 
         $model = self::resolveModel((string)($inst['openai_model'] ?? ''));
         $payload = self::buildPayload(
-            $sys,
+            implode("\n", $sysParts),
             $contents,
-            0.25,
-            min(1400, max(600, (int)($inst['max_tokens'] ?? 1400))),
+            0.35,
+            min(2200, max(1000, (int)($inst['max_tokens'] ?? 1600))),
             false
         );
 
         $resp = self::executeModelCall($model, $payload, $userId, 'ai_trading_assistant', $isTestRecord);
+        $cleanReply = self::sanitizeAssistantReply($resp['text']);
 
         return [
-            'reply' => trim($resp['text']),
+            'reply' => $cleanReply,
             'tokens_used' => $resp['tokens_input'] + $resp['tokens_output'],
             'cost_usd' => $resp['cost_usd'],
         ];
+    }
+
+    /**
+     * Concise, strictly non-numeric-altering AI context commentary for live technical signals.
+     */
+    public static function interpretSignalTechnicals(array $eval, int $userId): string
+    {
+        if (!self::isConfigured() || empty($eval['is_live'])) {
+            return '';
+        }
+        try {
+            self::$throwInsteadOfExit = true;
+            $ind = $eval['indicators'] ?? [];
+            $prompt = sprintf(
+                "Summarize the structural trading context in 2 concise sentences for %s (%s) classified as %s at spot %s (Entry Zone %s, SL %s, TP1 %s, R:R %s, EMA20 %s, EMA50 %s, RSI14 %s). " .
+                "Rule: Do NOT invent new prices, alter SL/TP/Entry, or promise profits.",
+                $eval['instrument'],
+                $eval['timeframe'],
+                $eval['classification'],
+                $eval['entry_price'],
+                $eval['entry_zone'],
+                $eval['stop_loss'] ?: 'N/A',
+                $eval['take_profit_1'] ?: 'N/A',
+                $eval['risk_reward_ratio'],
+                $ind['ema20'] ?? '',
+                $ind['ema50'] ?? '',
+                $ind['rsi14'] ?? ''
+            );
+            $aiCfg = self::getActiveConfig();
+            $model = self::resolveModel((string)($aiCfg['instruction']['openai_model'] ?? ''));
+            $payload = self::buildPayload(
+                'You are HARSHVIK AI Quant Commentary. Provide concise, educational market commentary grounded solely in the supplied metrics. Never alter price values or guarantee profit.',
+                [['role' => 'user', 'parts' => [['text' => $prompt]]]],
+                0.2,
+                220,
+                false
+            );
+            $resp = self::executeModelCall($model, $payload, $userId, 'trading_signals', false);
+            return trim(strip_tags((string)$resp['text']));
+        } catch (Throwable) {
+            return '';
+        } finally {
+            self::$throwInsteadOfExit = false;
+        }
+    }
+
+    private static function detectInstrumentQuery(string $text): ?array
+    {
+        $upper = strtoupper($text);
+        $patterns = [
+            '/\b(XAUUSD|GOLD)\b/' => 'XAUUSD',
+            '/\b(XAGUSD|SILVER)\b/' => 'XAGUSD',
+            '/\b(BTCUSD|BTCUSDT|BITCOIN)\b/' => 'BTCUSD',
+            '/\b(ETHUSD|ETHUSDT|ETHEREUM)\b/' => 'ETHUSD',
+            '/\b(SOLUSD|SOLUSDT|SOLANA)\b/' => 'SOLUSD',
+            '/\b(EURUSD)\b/' => 'EURUSD',
+            '/\b(GBPUSD)\b/' => 'GBPUSD',
+            '/\b(USDJPY)\b/' => 'USDJPY',
+            '/\b(AUDUSD)\b/' => 'AUDUSD',
+            '/\b(NIFTY\s*50|NIFTY)\b/' => 'NIFTY 50',
+            '/\b(BANK\s*NIFTY|BANKNIFTY)\b/' => 'BANK NIFTY',
+            '/\b(NAS100|NASDAQ)\b/' => 'NAS100',
+            '/\b(SPX500|S&P\s*500)\b/' => 'SPX500',
+        ];
+        $matchedSym = null;
+        foreach ($patterns as $regex => $sym) {
+            if (preg_match($regex, $upper)) {
+                $matchedSym = $sym;
+                break;
+            }
+        }
+        if ($matchedSym === null) {
+            return null;
+        }
+        $tf = '1H';
+        if (preg_match('/\b(DAILY|D1|1D)\b/', $upper)) {
+            $tf = 'D1';
+        } elseif (preg_match('/\b(WEEKLY|W1|1W)\b/', $upper)) {
+            $tf = 'W1';
+        } elseif (preg_match('/\b(4H|4 HOUR)\b/', $upper)) {
+            $tf = '4H';
+        } elseif (preg_match('/\b(15M|15 MIN)\b/', $upper)) {
+            $tf = '15M';
+        }
+        return ['symbol' => $matchedSym, 'timeframe' => $tf];
+    }
+
+    private static function sanitizeAssistantReply(string $raw): string
+    {
+        $trimmed = trim($raw);
+        // Never allow accidental raw JSON vision schemas in chat bubbles
+        $candidate = $trimmed;
+        if (preg_match('/^```(?:json)?\s*([\s\S]*?)\s*```$/i', $candidate, $m)) {
+            $candidate = trim($m[1]);
+        }
+        if (str_starts_with($candidate, '{') && str_ends_with($candidate, '}')) {
+            $decoded = json_decode($candidate, true);
+            if (is_array($decoded)) {
+                if (($decoded['image_quality'] ?? '') === 'insufficient') {
+                    return "Hello! Welcome to **HARSHVIK AI**. How can I help you today? You can ask me about Smart Money Concepts (BOS, CHoCH, Order Blocks, FVG, Liquidity Sweeps), live market bias, risk management, or attach a chart screenshot for analysis.";
+                }
+                $lines = [];
+                foreach ($decoded as $k => $v) {
+                    if ($v === '' || $v === [] || $v === null) {
+                        continue;
+                    }
+                    $label = ucwords(str_replace('_', ' ', (string)$k));
+                    if (is_scalar($v)) {
+                        $lines[] = "**{$label}:** " . (string)$v;
+                    } elseif (is_array($v)) {
+                        $lines[] = "**{$label}:** " . implode(', ', array_map(static fn($x) => is_scalar($x) ? (string)$x : json_encode($x), $v));
+                    }
+                }
+                if (!empty($lines)) {
+                    return implode("\n\n", $lines);
+                }
+            }
+        }
+        return $trimmed !== '' ? $trimmed : 'I am ready to help. Ask a trading question or attach a chart screenshot to begin.';
     }
 
     /**

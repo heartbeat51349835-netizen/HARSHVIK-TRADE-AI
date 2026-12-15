@@ -1067,21 +1067,35 @@ const HVAdmin = {
         </div>
       </div>
 
+      <div class="hv-card" style="margin-bottom:18px;">
+        <div class="hv-flex-between" style="flex-wrap:wrap; gap:10px;">
+          <div>
+            <h3 style="margin:0 0 4px;">Live Quant Signal Generator (Real Market Data)</h3>
+            <div style="font-size:12.5px; color:var(--text-muted);">Generate verified BUY / SELL / WAIT technical signals from live OHLCV candles.</div>
+          </div>
+          <form id="adm-gen-sig-form" style="display:flex; gap:8px; flex-wrap:wrap;">
+            <select id="adm-gen-inst" class="hv-select" style="width:140px;"><option>XAUUSD</option><option>BTCUSD</option><option>ETHUSD</option><option>EURUSD</option><option>GBPUSD</option><option>USDJPY</option><option>NIFTY 50</option><option>NAS100</option></select>
+            <select id="adm-gen-tf" class="hv-select" style="width:100px;"><option>15M</option><option selected>1H</option><option>4H</option><option>D1</option></select>
+            <button type="submit" id="adm-gen-btn" class="btn btn-primary btn-sm">Generate Live Signal</button>
+          </form>
+        </div>
+      </div>
+
       <div class="hv-card">
         <h3 style="margin:0 0 12px;">Signals Queue &amp; Archive (${signals.length})</h3>
         <div class="hv-table-wrap">
           <table class="hv-table">
-            <thead><tr><th>Instrument</th><th>Dir / TF</th><th>Entry / SL / TP</th><th>Approval</th><th>Trade Status</th><th>Actions</th></tr></thead>
+            <thead><tr><th>Instrument &amp; Source</th><th>Signal / TF</th><th>Entry / SL / TP / R:R</th><th>Approval</th><th>Lifecycle Status</th><th>Actions</th></tr></thead>
             <tbody>
               ${signals.map(s => `
                 <tr>
-                  <td><strong>${HVApi.escapeHtml(s.instrument)}</strong><div style="font-size:11px; color:var(--text-muted);">${HVApi.escapeHtml(s.market_code)} &bull; ${HVApi.escapeHtml(s.source)}</div></td>
-                  <td><span class="hv-badge ${s.direction === 'BUY' || s.direction === 'LONG' ? 'hv-badge-bullish' : 'hv-badge-bearish'}">${HVApi.escapeHtml(s.direction)}</span> <span class="hv-badge">${HVApi.escapeHtml(s.timeframe)}</span></td>
-                  <td class="tabular-nums" style="font-size:12px;">E: ${HVApi.escapeHtml(s.entry_price || '—')} | SL: ${HVApi.escapeHtml(s.stop_loss || '—')} | TP: ${HVApi.escapeHtml(s.take_profit_1 || '—')}</td>
+                  <td><strong>${HVApi.escapeHtml(s.instrument)}</strong><div style="font-size:11px; color:var(--text-muted);">${HVApi.escapeHtml(s.market_code)} &bull; ${HVApi.escapeHtml(s.data_source || s.source)}</div></td>
+                  <td><span class="hv-badge ${s.direction === 'BUY' || s.direction === 'LONG' ? 'hv-badge-bullish' : s.direction === 'SELL' || s.direction === 'SHORT' ? 'hv-badge-bearish' : 'hv-badge-warning'}">${HVApi.escapeHtml(s.signal_classification || s.direction)}</span> <span class="hv-badge">${HVApi.escapeHtml(s.timeframe)}</span></td>
+                  <td class="tabular-nums" style="font-size:12px;">E: ${HVApi.escapeHtml(s.entry_price || '—')} | SL: ${HVApi.escapeHtml(s.stop_loss || '—')} | TP: ${HVApi.escapeHtml(s.take_profit_1 || '—')} | R:R ${HVApi.escapeHtml(s.risk_reward_ratio || '—')}</td>
                   <td><span class="hv-badge ${s.status === 'approved' ? 'hv-badge-bullish' : s.status === 'rejected' ? 'hv-badge-bearish' : 'hv-badge-warning'}">${HVApi.escapeHtml(s.status)}</span></td>
                   <td>
                     <select class="hv-select" style="padding:4px 8px; font-size:12px;" onchange="HVApi.patch('admin/signals/${s.uuid}', { trade_status: this.value }).then(()=>HVApi.toast('Trade status updated','success'))">
-                      ${['active', 'target_hit', 'stopped_out', 'closed', 'cancelled'].map(ts => `<option value="${ts}" ${s.trade_status === ts ? 'selected' : ''}>${ts}</option>`).join('')}
+                      ${['active', 'target_hit', 'stopped_out', 'closed', 'expired', 'cancelled'].map(ts => `<option value="${ts}" ${s.trade_status === ts ? 'selected' : ''}>${ts}</option>`).join('')}
                     </select>
                   </td>
                   <td style="display:flex; gap:6px; flex-wrap:wrap;">
@@ -1118,6 +1132,24 @@ const HVAdmin = {
         this.renderSignalsAdmin();
       } catch (err) {
         HVApi.toast(err.message, 'error');
+      }
+    });
+
+    document.getElementById('adm-gen-sig-form')?.addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      const btn = document.getElementById('adm-gen-btn');
+      btn.disabled = true; btn.textContent = 'Generating...';
+      try {
+        const resG = await HVApi.post('admin/signals/generate', {
+          instrument: document.getElementById('adm-gen-inst').value,
+          timeframe: document.getElementById('adm-gen-tf').value,
+        });
+        HVApi.toast(resG.message || 'Live signal generated.', 'success');
+        this.renderSignalsAdmin();
+      } catch (err) {
+        HVApi.toast(err.message, 'error');
+      } finally {
+        btn.disabled = false; btn.textContent = 'Generate Live Signal';
       }
     });
 
@@ -1170,9 +1202,35 @@ const HVAdmin = {
     main.innerHTML = '<div class="hv-card"><div class="hv-micro-label">Checking Platform Integrations &amp; Logs...</div></div>';
     const res = await HVApi.get('admin/market-status');
     const d = res.data;
+    const stats = d.signal_stats || {};
+    const curMode = d.provider_mode || 'auto';
     main.innerHTML = `
       <h1 style="margin:0 0 6px; font-size:24px;">Market Data Status &amp; Error Logs</h1>
-      <p style="color:var(--text-secondary); margin:0 0 18px;">Read-only verification of external API configuration (never prints secrets or credentials).</p>
+      <p style="color:var(--text-secondary); margin:0 0 18px;">Configure market-data providers, toggle Trading Signals availability, and monitor AI/system telemetry (never prints secrets).</p>
+
+      <div class="hv-card" style="margin-bottom:18px;">
+        <h3 style="margin:0 0 12px;">Market Data Provider &amp; Signals Control</h3>
+        <form id="adm-md-form" class="hv-grid-3" style="gap:12px; align-items:end;">
+          <div class="hv-field">
+            <label class="hv-micro-label" for="md-provider-sel">Active Market Data Mode</label>
+            <select id="md-provider-sel" class="hv-select">
+              <option value="auto" ${curMode === 'auto' ? 'selected' : ''}>Auto (Configured Keys + Verified Public Feeds)</option>
+              <option value="public_feeds" ${curMode === 'public_feeds' ? 'selected' : ''}>Verified Public Feeds Only (Kraken &amp; Yahoo Finance)</option>
+              <option value="twelve_data" ${curMode === 'twelve_data' ? 'selected' : ''}>Twelve Data API Key Only</option>
+              <option value="disabled" ${curMode === 'disabled' ? 'selected' : ''}>Paused / Disabled</option>
+            </select>
+          </div>
+          <div class="hv-field">
+            <label style="display:flex; gap:8px; align-items:center; font-size:13px;">
+              <input type="checkbox" id="md-sig-enabled" ${stats.signals_feature_enabled !== false ? 'checked' : ''} />
+              Enable Trading Signals Module for Customers
+            </label>
+            <div style="font-size:11.5px; color:var(--text-muted); margin-top:4px;">Total Signals: ${stats.total_signals || 0} &bull; Live Engine: ${stats.live_engine_signals || 0}</div>
+          </div>
+          <button type="submit" class="btn btn-primary">Save Provider Settings</button>
+        </form>
+      </div>
+
       <div class="hv-card" style="margin-bottom:18px;">
         <h3 style="margin:0 0 12px;">Configured Integrations</h3>
         <div class="hv-table-wrap"><table class="hv-table">
@@ -1198,6 +1256,20 @@ const HVAdmin = {
         </table></div>
       </div>
     `;
+
+    document.getElementById('adm-md-form')?.addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      try {
+        const resp = await HVApi.post('admin/market-provider', {
+          provider_mode: document.getElementById('md-provider-sel').value,
+          trading_signals_enabled: document.getElementById('md-sig-enabled').checked,
+        });
+        HVApi.toast(resp.message || 'Market provider saved.', 'success');
+        this.renderMarketStatus();
+      } catch (err) {
+        HVApi.toast(err.message, 'error');
+      }
+    });
   },
 };
 

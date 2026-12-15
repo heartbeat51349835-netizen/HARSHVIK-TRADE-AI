@@ -395,10 +395,10 @@ check('Public website uses clean hv-public Light Theme while Dashboard & Admin r
   assert.ok(!dashHtml.includes('hv-public') && !admHtml.includes('hv-public'));
   assert.ok(!dashHtml.includes('checkout.razorpay.com'));
 });
-check('Homepage includes Trade Smarter tagline, 10 structured sections & open nav links', () => {
+check('Homepage includes HARSHVIK AI positioning, 10 structured sections & open nav links', () => {
   const idx = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
   const shell = fs.readFileSync(path.join(root, 'assets/js/public-shell.js'), 'utf8');
-  assert.ok(idx.includes('Trade Smarter.') && idx.includes('Analyze Better.'));
+  assert.ok(idx.includes('HARSHVIK AI') && idx.includes('Intelligent Trading. Smarter Decisions.'));
   assert.ok(shell.includes('/platform.html') && shell.includes('/signals.html') && shell.includes('/academy.html'));
   assert.ok(!shell.includes('/pricing.html'));
 });
@@ -522,6 +522,41 @@ check('TradingView Advanced Chart widget is integrated inside Chart Intelligence
   assert.ok(dashJs.includes('BITSTAMP:BTCUSD') && dashJs.includes('BITSTAMP:ETHUSD') && dashJs.includes('OANDA:XAUUSD') && dashJs.includes('FX:EURUSD'));
   assert.ok(dashJs.includes('allow_symbol_change: true') && dashJs.includes('hide_side_toolbar: false'));
   assert.ok(dashCss.includes('.fv-tv-wrap'));
+});
+
+console.log('\n17. Verifying Signals Engine, Assistant Repair, SEO & HARSHVIK AI Branding...');
+check('Trading Signals feature registration & genuine MarketData / SignalEngine services exist', () => {
+  const schema = fs.readFileSync(path.join(root, 'core/SchemaHelper.php'), 'utf8');
+  const ac = fs.readFileSync(path.join(root, 'core/AccessControlService.php'), 'utf8');
+  const sig = fs.readFileSync(path.join(root, 'services/SignalEngineService.php'), 'utf8');
+  const md = fs.readFileSync(path.join(root, 'services/MarketDataService.php'), 'utf8');
+  const tr = fs.readFileSync(path.join(root, 'api/routes_trading.php'), 'utf8');
+  const mig = fs.readFileSync(path.join(root, 'database/migrations/007_signals_assistant_marketdata.sql'), 'utf8');
+  assert.ok(schema.includes('ensureFeaturesCatalog') && ac.includes('ensureFeaturesCatalog'));
+  assert.ok(mig.includes('trading_signals') && mig.includes('attached_image_id'));
+  assert.ok(md.includes('getCandles') && md.includes('api.kraken.com') && md.includes('query1.finance.yahoo.com'));
+  assert.ok(sig.includes('evaluateTechnicals') && sig.includes('generateAndStoreSignal') && sig.includes("'WAIT'") && sig.includes('INVALIDATED'));
+  assert.ok(tr.includes("route === 'signals/generate'") && tr.includes("route === 'signals/market-snapshot'"));
+});
+check('AI Trading Assistant uses conversational Markdown flow without raw chart JSON leak', () => {
+  const gem = fs.readFileSync(path.join(root, 'services/GeminiService.php'), 'utf8');
+  const rAi = fs.readFileSync(path.join(root, 'api/routes_ai.php'), 'utf8');
+  const dashJs = fs.readFileSync(path.join(root, 'assets/js/dashboard.js'), 'utf8');
+  assert.ok(gem.includes('sanitizeAssistantReply') && gem.includes('detectInstrumentQuery'));
+  assert.ok(!gem.includes('Administrator Rules: {$inst[\'system_instructions\']}'));
+  assert.ok(rAi.includes("FILES['chart']") && rAi.includes('attached_image_id'));
+  assert.ok(dashJs.includes('formatAssistantMarkdown') && dashJs.includes('asst-chart-file'));
+});
+check('Technical SEO, sitemap.xml, robots.txt & HARSHVIK AI / GROUP metadata are configured cleanly', () => {
+  const robots = fs.readFileSync(path.join(root, 'robots.txt'), 'utf8');
+  const sitemap = fs.readFileSync(path.join(root, 'sitemap.xml'), 'utf8');
+  const idx = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
+  const dash = fs.readFileSync(path.join(root, 'dashboard/index.html'), 'utf8');
+  const login = fs.readFileSync(path.join(root, 'login.html'), 'utf8');
+  assert.ok(robots.includes('Sitemap: https://harshvikgroup.com/sitemap.xml') && robots.includes('Disallow: /dashboard/'));
+  assert.ok(sitemap.includes('https://harshvikgroup.com/') && sitemap.includes('ai-analysis.html') && sitemap.includes('risk-disclaimer.html'));
+  assert.ok(idx.includes('rel="canonical" href="https://harshvikgroup.com/"') && idx.includes('application/ld+json'));
+  assert.ok(dash.includes('noindex, nofollow') && login.includes('noindex, nofollow'));
 });
 
 console.log(`\nALL ${passed} VERIFICATION CHECKS PASSED.`);

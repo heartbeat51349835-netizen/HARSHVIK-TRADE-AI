@@ -1807,25 +1807,106 @@ const HVDash = {
     });
   },
 
-  // 4. HARSHVIK GROUP AI TRADING ASSISTANT
+  // 4. HARSHVIK AI TRADING ASSISTANT
+  formatAssistantMarkdown(rawText) {
+    const safe = HVApi.escapeHtml(String(rawText || ''));
+    const codeBlocks = [];
+    let processed = safe.replace(/```(?:[a-zA-Z0-9_-]+)?\n([\s\S]*?)```/g, (_, code) => {
+      const idx = codeBlocks.push(`<pre><code>${code.trim()}</code></pre>`) - 1;
+      return `@@CODEBLOCK_${idx}@@`;
+    });
+
+    const lines = processed.split(/\r?\n/);
+    const out = [];
+    let inUl = false;
+    let inOl = false;
+
+    const closeLists = () => {
+      if (inUl) { out.push('</ul>'); inUl = false; }
+      if (inOl) { out.push('</ol>'); inOl = false; }
+    };
+
+    const formatInline = (str) => str
+      .replace(/`([^`]+)`/g, '<code>$1</code>')
+      .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+
+    for (const rawLine of lines) {
+      const line = rawLine.trim();
+      if (!line) {
+        closeLists();
+        continue;
+      }
+      if (/^@@CODEBLOCK_(\d+)@@$/.test(line)) {
+        closeLists();
+        out.push(line);
+        continue;
+      }
+      if (/^#{1,4}\s+/.test(line)) {
+        closeLists();
+        out.push(`<h3>${formatInline(line.replace(/^#{1,4}\s+/, ''))}</h3>`);
+        continue;
+      }
+      if (/^[-*•]\s+/.test(line)) {
+        if (inOl) { out.push('</ol>'); inOl = false; }
+        if (!inUl) { out.push('<ul>'); inUl = true; }
+        out.push(`<li>${formatInline(line.replace(/^[-*•]\s+/, ''))}</li>`);
+        continue;
+      }
+      if (/^\d+\.\s+/.test(line)) {
+        if (inUl) { out.push('</ul>'); inUl = false; }
+        if (!inOl) { out.push('<ol>'); inOl = true; }
+        out.push(`<li>${formatInline(line.replace(/^\d+\.\s+/, ''))}</li>`);
+        continue;
+      }
+      closeLists();
+      out.push(`<p>${formatInline(line)}</p>`);
+    }
+    closeLists();
+
+    let html = out.join('');
+    codeBlocks.forEach((blk, i) => {
+      html = html.replace(`@@CODEBLOCK_${i}@@`, blk);
+    });
+    return `<div class="fv-md">${html}</div>`;
+  },
+
+  renderAssistantBubble(m) {
+    const isUser = m.role === 'user';
+    const imgHtml = m.attached_image_url
+      ? `<div style="margin-bottom:8px;"><img src="${HVApi.escapeHtml(m.attached_image_url)}" alt="Attached chart" style="max-height:180px; border-radius:6px; border:1px solid var(--border-subtle); cursor:zoom-in;" onclick="HVDash.openLightbox('${HVApi.escapeHtml(m.attached_image_url)}', 'Attached Assistant Chart')" /></div>`
+      : '';
+    const body = isUser
+      ? `<div style="white-space:pre-wrap; font-size:13.5px;">${HVApi.escapeHtml(m.content)}</div>`
+      : this.formatAssistantMarkdown(m.content);
+    return `
+      <div style="align-self:${isUser ? 'flex-end' : 'flex-start'}; background:${isUser ? 'var(--bg-elevated)' : 'var(--bg-canvas)'}; border:1px solid var(--border-subtle); padding:11px 14px; border-radius:10px; max-width:88%;">
+        ${imgHtml}${body}
+      </div>`;
+  },
+
   async renderAssistant() {
     const main = document.getElementById('dash-main');
     const starterPrompts = [
-      'Explain how to confirm a valid BOS vs liquidity sweep.',
-      'How do Order Blocks differ from Breaker Blocks?',
-      'Analyze key invalidation points on my linked chart.',
+      'Hello',
+      'What is a liquidity sweep?',
+      'Difference between BOS and CHoCH?',
+      'Explain XAUUSD daily bias',
       'Checklist for Premium vs Discount alignment before entry.',
     ];
     main.innerHTML = `
-      <h1 style="margin:0 0 6px; font-size:24px;">AI Trading Assistant</h1>
-      <p style="color:var(--text-secondary); margin:0 0 14px;">Context-aware SMC/ICT conversational assistant linked to your saved chart analyses.</p>
+      <div class="hv-flex-between" style="margin-bottom:12px; flex-wrap:wrap; gap:8px;">
+        <div>
+          <h1 style="margin:0 0 4px; font-size:24px;">HARSHVIK AI Trading Assistant</h1>
+          <p style="color:var(--text-secondary); margin:0; font-size:13.5px;">Ask general SMC/ICT, Forex, Gold, Crypto, or risk questions, inspect live market bias, or upload/link a chart screenshot.</p>
+        </div>
+      </div>
       ${this.renderEntitlementBanner('ai_trading_assistant')}
 
       <div class="hv-grid-asymmetric">
-        <div class="hv-card" style="display:flex; flex-direction:column; height:580px;">
-          <div class="hv-flex-between" style="padding-bottom:12px; border-bottom:1px solid var(--border-subtle); gap:8px;">
+        <div class="hv-card" style="display:flex; flex-direction:column; min-height:580px; max-height:740px;">
+          <div class="hv-flex-between" style="padding-bottom:12px; border-bottom:1px solid var(--border-subtle); gap:8px; flex-wrap:wrap;">
             <select id="asst-link-analysis" class="hv-select" style="flex:1; min-width:180px;">
-              <option value="">No Linked Chart Analysis (General SMC/ICT)</option>
+              <option value="">General Trading &amp; Live Market Mode (No Linked Chart)</option>
             </select>
             <div style="display:flex; gap:6px;">
               <button type="button" class="btn btn-secondary btn-sm" onclick="HVDash.state.activeThreadUuid=''; HVDash.renderAssistant();">New Chat</button>
@@ -1836,10 +1917,16 @@ const HVDash = {
             ${starterPrompts.map(q => `<button type="button" class="hv-badge asst-chip" style="cursor:pointer; text-transform:none;" data-q="${HVApi.escapeHtml(q)}">${HVApi.escapeHtml(q)}</button>`).join('')}
           </div>
           <div id="asst-messages" style="flex:1; overflow-y:auto; padding:14px 0; display:flex; flex-direction:column; gap:10px;">
-            <div style="color:var(--text-muted); font-size:13px;">Ask about Order Blocks, Liquidity Sweeps, BOS/CHoCH rules, or select a saved chart analysis above to inspect it.</div>
+            <div style="color:var(--text-muted); font-size:13px;">Ask anything about trading strategy, SMC/ICT concepts, risk management, or live market bias — or attach a chart screenshot below.</div>
           </div>
-          <form id="asst-form" style="display:flex; gap:8px; padding-top:10px; border-top:1px solid var(--border-subtle);">
-            <input id="asst-input" class="hv-input" placeholder="e.g. Explain this Order Block or why this is a liquidity sweep..." required />
+          <div id="asst-attach-preview" style="display:none; padding:6px 10px; margin-bottom:6px; border:1px solid var(--border-subtle); border-radius:6px; background:var(--bg-canvas); align-items:center; justify-content:space-between; gap:8px;">
+            <span id="asst-attach-name" style="font-size:12px; color:var(--text-secondary);"></span>
+            <button type="button" id="asst-attach-clear" class="btn btn-ghost btn-sm">Remove Chart</button>
+          </div>
+          <form id="asst-form" style="display:flex; gap:8px; padding-top:10px; border-top:1px solid var(--border-subtle); align-items:center;">
+            <input id="asst-chart-file" type="file" accept="image/png,image/jpeg,image/webp" style="display:none;" />
+            <button type="button" id="asst-attach-btn" class="btn btn-secondary btn-sm" title="Attach chart screenshot">Attach Chart</button>
+            <input id="asst-input" class="hv-input" style="flex:1;" placeholder="Ask a trading question, e.g. 'Difference between BOS and CHoCH?' or 'Explain XAUUSD daily bias'..." />
             <button type="submit" id="asst-send-btn" class="btn btn-primary">Send</button>
           </form>
         </div>
@@ -1867,6 +1954,23 @@ const HVDash = {
       `).join('') || '<div style="color:var(--text-muted); font-size:12px;">No past sessions yet.</div>';
     } catch {}
 
+    const chartFileInp = document.getElementById('asst-chart-file');
+    const attachPrev = document.getElementById('asst-attach-preview');
+    const attachName = document.getElementById('asst-attach-name');
+
+    document.getElementById('asst-attach-btn').addEventListener('click', () => chartFileInp.click());
+    document.getElementById('asst-attach-clear').addEventListener('click', () => {
+      chartFileInp.value = '';
+      attachPrev.style.display = 'none';
+      attachName.textContent = '';
+    });
+    chartFileInp.addEventListener('change', () => {
+      const f = chartFileInp.files[0];
+      if (!f) return;
+      attachName.textContent = `Chart attached: ${f.name} (${(f.size / 1024).toFixed(0)} KB)`;
+      attachPrev.style.display = 'flex';
+    });
+
     document.querySelectorAll('.asst-chip').forEach(btn => {
       btn.addEventListener('click', () => {
         const inp = document.getElementById('asst-input');
@@ -1890,29 +1994,56 @@ const HVDash = {
       e.preventDefault();
       const input = document.getElementById('asst-input');
       const sendBtn = document.getElementById('asst-send-btn');
-      const text = input.value.trim();
-      if (!text) return;
+      const attachedFile = chartFileInp.files[0] || null;
+      const text = input.value.trim() || (attachedFile ? 'Please analyze this uploaded chart screenshot.' : '');
+      if (!text && !attachedFile) return;
+
       input.value = '';
       sendBtn.disabled = true;
+      sendBtn.textContent = 'Thinking...';
 
       const box = document.getElementById('asst-messages');
-      box.innerHTML += `<div style="align-self:flex-end; background:var(--bg-elevated); padding:10px 14px; border-radius:10px; max-width:80%;">${HVApi.escapeHtml(text)}</div>`;
+      const userPreviewMsg = attachedFile ? `${text}\n[Attached chart: ${attachedFile.name}]` : text;
+      box.innerHTML += this.renderAssistantBubble({ role: 'user', content: userPreviewMsg });
+      const loadingId = 'asst-loading-' + Date.now();
+      box.innerHTML += `<div id="${loadingId}" style="align-self:flex-start; background:var(--bg-canvas); border:1px solid var(--border-subtle); padding:10px 14px; border-radius:10px; color:var(--text-muted); font-size:13px;">HARSHVIK AI is analyzing...</div>`;
       box.scrollTop = box.scrollHeight;
 
       try {
-        const res = await HVApi.post('ai/assistant/chat', {
-          message: text,
-          thread_uuid: this.state.activeThreadUuid,
-          linked_analysis_uuid: document.getElementById('asst-link-analysis').value,
-        });
+        let res;
+        if (attachedFile) {
+          const fd = new FormData();
+          fd.append('message', text);
+          fd.append('thread_uuid', this.state.activeThreadUuid || '');
+          fd.append('linked_analysis_uuid', document.getElementById('asst-link-analysis').value || '');
+          fd.append('chart', attachedFile);
+          res = await HVApi.post('ai/assistant/chat', fd);
+          chartFileInp.value = '';
+          attachPrev.style.display = 'none';
+          attachName.textContent = '';
+        } else {
+          res = await HVApi.post('ai/assistant/chat', {
+            message: text,
+            thread_uuid: this.state.activeThreadUuid,
+            linked_analysis_uuid: document.getElementById('asst-link-analysis').value,
+          });
+        }
+        document.getElementById(loadingId)?.remove();
         this.state.activeThreadUuid = res.data.thread_uuid;
-        box.innerHTML += `<div style="align-self:flex-start; background:var(--bg-canvas); border:1px solid var(--border-subtle); padding:10px 14px; border-radius:10px; max-width:88%; white-space:pre-wrap;">${HVApi.escapeHtml(res.data.reply)}</div>`;
+        box.innerHTML += this.renderAssistantBubble({
+          role: 'assistant',
+          content: res.data.reply,
+          attached_image_url: res.data.attached_image_url || null,
+        });
         box.scrollTop = box.scrollHeight;
         await this.refreshEntitlements();
       } catch (err) {
-        HVApi.toast(err.message, 'error');
+        document.getElementById(loadingId)?.remove();
+        box.innerHTML += `<div style="align-self:flex-start; background:var(--bg-canvas); border:1px solid rgba(239,68,68,0.45); padding:10px 14px; border-radius:10px; max-width:88%; font-size:13px; color:var(--bearish);">Unable to complete request: ${HVApi.escapeHtml(err.message)}</div>`;
+        box.scrollTop = box.scrollHeight;
       } finally {
         sendBtn.disabled = false;
+        sendBtn.textContent = 'Send';
       }
     });
   },
@@ -1921,9 +2052,8 @@ const HVDash = {
     this.state.activeThreadUuid = uuid;
     const res = await HVApi.get(`ai/assistant/threads/${uuid}`);
     const box = document.getElementById('asst-messages');
-    box.innerHTML = (res.data.messages || []).map(m => `
-      <div style="align-self:${m.role === 'user' ? 'flex-end' : 'flex-start'}; background:${m.role === 'user' ? 'var(--bg-elevated)' : 'var(--bg-canvas)'}; border:1px solid var(--border-subtle); padding:10px 14px; border-radius:10px; max-width:84%; white-space:pre-wrap;">${HVApi.escapeHtml(m.content)}</div>
-    `).join('');
+    box.innerHTML = (res.data.messages || []).map(m => this.renderAssistantBubble(m)).join('');
+    box.scrollTop = box.scrollHeight;
   },
 
   // 5. MARKET SCANNER
@@ -2798,66 +2928,175 @@ const HVDash = {
     `;
   },
 
-  // TRADING SIGNALS CENTRE (Admin-Reviewed & Approved Signals)
+  // TRADING SIGNALS CENTRE (Genuine Live Market Data + Quant Engine + Curated Signals)
   async renderSignals() {
     const main = document.getElementById('dash-main');
-    main.innerHTML = '<div class="hv-card"><div class="hv-micro-label">Loading Trading Signals Centre...</div></div>';
+    main.innerHTML = '<div class="hv-card"><div class="hv-micro-label">Loading Trading Signals Centre &amp; Live Market Snapshot...</div></div>';
     try {
-      const res = await HVApi.get('signals');
-      const signals = res.data || [];
+      const [sigRes, snapRes] = await Promise.all([
+        HVApi.get('signals'),
+        HVApi.get('signals/market-snapshot').catch(() => ({ data: null })),
+      ]);
+      let signals = sigRes.data || [];
+      const snap = snapRes?.data || {};
+      const quotes = snap.quotes?.quotes || [];
+      const quotesConnected = Boolean(snap.quotes?.connected && quotes.length);
+      const supported = snap.supported_instruments || [
+        { symbol: 'XAUUSD', label: 'Gold (XAU/USD)' },
+        { symbol: 'BTCUSD', label: 'Bitcoin (BTC/USD)' },
+        { symbol: 'ETHUSD', label: 'Ethereum (ETH/USD)' },
+        { symbol: 'EURUSD', label: 'EUR/USD' },
+        { symbol: 'GBPUSD', label: 'GBP/USD' },
+        { symbol: 'USDJPY', label: 'USD/JPY' },
+        { symbol: 'NIFTY 50', label: 'NIFTY 50 (NSE)' },
+        { symbol: 'NAS100', label: 'NASDAQ 100' },
+      ];
+
       main.innerHTML = `
         <div class="hv-flex-between" style="margin-bottom:14px; flex-wrap:wrap; gap:10px;">
           <div>
-            <h1 style="margin:0 0 4px; font-size:24px;">Trading Signals Centre</h1>
-            <p style="color:var(--text-secondary); margin:0; font-size:13.5px;">Verified setups preserving exact numerical Entry, Stop Loss, and Take Profit levels. Educational reference only.</p>
+            <h1 style="margin:0 0 4px; font-size:24px;">HARSHVIK AI Trading Signals</h1>
+            <p style="color:var(--text-secondary); margin:0; font-size:13.5px;">Live market-data technical evaluations (BUY / SELL / WAIT) &amp; curated setups with verified timestamps. Never uses fabricated prices.</p>
           </div>
           <div style="display:flex; gap:8px; flex-wrap:wrap;">
-            <select id="sig-mkt-filter" class="hv-select" style="width:140px;"><option value="ALL">All Markets</option><option>FOREX</option><option>COMMODITIES</option><option>INDIAN</option><option>CRYPTO</option><option>US_EQUITIES</option></select>
-            <select id="sig-dir-filter" class="hv-select" style="width:130px;"><option value="ALL">All Sides</option><option value="BUY">BUY</option><option value="SELL">SELL</option></select>
-            <select id="sig-st-filter" class="hv-select" style="width:140px;"><option value="ALL">All Status</option><option value="active">Active</option><option value="target_hit">Target Hit</option><option value="stopped_out">Stopped Out</option><option value="closed">Closed</option></select>
+            <select id="sig-mkt-filter" class="hv-select" style="width:140px;"><option value="ALL">All Markets</option><option>COMMODITIES</option><option>CRYPTO</option><option>FOREX</option><option>INDIAN</option><option>US_EQUITIES</option></select>
+            <select id="sig-dir-filter" class="hv-select" style="width:130px;"><option value="ALL">All Signals</option><option value="BUY">BUY</option><option value="SELL">SELL</option><option value="WAIT">WAIT / NO TRADE</option></select>
+            <select id="sig-st-filter" class="hv-select" style="width:140px;"><option value="ALL">All Lifecycle</option><option value="LIVE">LIVE</option><option value="CLOSED">CLOSED</option><option value="INVALIDATED">INVALIDATED</option><option value="EXPIRED">EXPIRED</option></select>
           </div>
         </div>
         ${this.renderEntitlementBanner('trading_signals')}
+
+        <!-- Live Market Data Evaluation Bar -->
+        <section class="fv-section-card" style="margin-bottom:16px;">
+          <div class="fv-card-header" style="margin-bottom:12px;">
+            <div>
+              <h2 class="fv-card-title">Generate Signal From Verified Market Data</h2>
+              <div style="font-size:12px; color:var(--text-muted); margin-top:2px;">Evaluates live OHLCV candles (EMA 20/50, RSI 14, ATR 14, BOS/Liquidity) and separates Market Data from AI context.</div>
+            </div>
+            <span class="hv-badge ${quotesConnected ? 'hv-badge-bullish' : 'hv-badge-warning'}">${quotesConnected ? 'LIVE FEED ACTIVE' : 'FEED CHECKING / PAUSED'}</span>
+          </div>
+          <form id="sig-gen-form" style="display:flex; gap:10px; flex-wrap:wrap; align-items:end; margin-bottom:12px;">
+            <div class="hv-field" style="flex:1; min-width:180px;">
+              <label class="hv-micro-label" for="sig-gen-inst">Instrument</label>
+              <select id="sig-gen-inst" class="hv-select">
+                ${supported.map(x => `<option value="${HVApi.escapeHtml(x.symbol)}">${HVApi.escapeHtml(x.symbol)} — ${HVApi.escapeHtml(x.label)}</option>`).join('')}
+              </select>
+            </div>
+            <div class="hv-field" style="width:140px;">
+              <label class="hv-micro-label" for="sig-gen-tf">Timeframe</label>
+              <select id="sig-gen-tf" class="hv-select">
+                <option value="15M">15M</option>
+                <option value="1H" selected>1H</option>
+                <option value="4H">4H</option>
+                <option value="D1">D1 (Daily)</option>
+              </select>
+            </div>
+            <button type="submit" id="sig-gen-btn" class="btn btn-primary">Evaluate Live Signal</button>
+          </form>
+          ${quotesConnected ? `
+            <div style="display:flex; gap:8px; flex-wrap:wrap; padding-top:10px; border-top:1px solid var(--border-subtle);">
+              ${quotes.map(q => {
+                const pct = Number(q.percent_change || 0);
+                return `<div class="hv-card hv-card-compact" style="padding:7px 10px; min-width:128px; background:var(--bg-canvas);">
+                  <div class="hv-micro-label">${HVApi.escapeHtml(q.symbol)}</div>
+                  <div class="tabular-nums" style="font-weight:700; font-size:13.5px;">${HVApi.escapeHtml(q.price)}</div>
+                  <div class="tabular-nums" style="font-size:11px; color:${pct >= 0 ? 'var(--bullish)' : 'var(--bearish)'};">${pct >= 0 ? '+' : ''}${pct}% &bull; ${HVApi.escapeHtml((q.timestamp || '').slice(11, 16))} UTC</div>
+                </div>`;
+              }).join('')}
+            </div>
+          ` : `<div style="font-size:12px; color:var(--text-muted);">${HVApi.escapeHtml(snap.quotes?.message || 'Live market snapshot currently unavailable; live-data signals are disabled until feed connectivity recovers.')}</div>`}
+        </section>
+
         <div id="sig-cards-grid" class="hv-grid-2" style="gap:16px;"></div>
       `;
+
+      const badgeForClass = (cls) => {
+        const up = String(cls || '').toUpperCase();
+        if (up === 'BUY' || up === 'LONG') return 'hv-badge-bullish';
+        if (up === 'SELL' || up === 'SHORT') return 'hv-badge-bearish';
+        return 'hv-badge-warning';
+      };
+
+      const badgeForLife = (st) => {
+        const up = String(st || '').toUpperCase();
+        if (up === 'LIVE') return 'hv-badge-bullish';
+        if (up === 'INVALIDATED') return 'hv-badge-bearish';
+        if (up === 'CLOSED') return 'hv-badge-info';
+        return '';
+      };
 
       const drawSignals = () => {
         const mkt = document.getElementById('sig-mkt-filter').value;
         const dir = document.getElementById('sig-dir-filter').value;
         const st = document.getElementById('sig-st-filter').value;
         const list = signals.filter(s => {
+          const sCls = String(s.signal_classification || s.direction || '').toUpperCase();
+          const sLife = String(s.lifecycle_status || 'LIVE').toUpperCase();
           if (mkt !== 'ALL' && s.market_code !== mkt) return false;
-          if (dir !== 'ALL' && String(s.direction).toUpperCase() !== dir) return false;
-          if (st !== 'ALL' && s.trade_status !== st) return false;
+          if (dir !== 'ALL' && sCls !== dir) return false;
+          if (st !== 'ALL' && sLife !== st) return false;
           return true;
         });
-        document.getElementById('sig-cards-grid').innerHTML = list.map(s => `
-          <div class="hv-card">
-            <div class="hv-flex-between" style="margin-bottom:10px;">
-              <div>
-                <strong style="font-size:17px;">${HVApi.escapeHtml(s.instrument)}</strong>
-                <span class="hv-badge" style="margin-left:6px;">${HVApi.escapeHtml(s.timeframe)}</span>
-                <span style="font-size:12px; color:var(--text-muted); margin-left:6px;">${HVApi.escapeHtml(s.market_code)}</span>
+
+        document.getElementById('sig-cards-grid').innerHTML = list.map(s => {
+          const cls = String(s.signal_classification || s.direction || 'BUY').toUpperCase();
+          const life = String(s.lifecycle_status || 'LIVE').toUpperCase();
+          const conds = Array.isArray(s.technical_conditions) ? s.technical_conditions : [];
+          return `
+            <div class="hv-card">
+              <div class="hv-flex-between" style="margin-bottom:10px; flex-wrap:wrap; gap:6px;">
+                <div>
+                  <strong style="font-size:17px;">${HVApi.escapeHtml(s.instrument)}</strong>
+                  <span class="hv-badge" style="margin-left:6px;">${HVApi.escapeHtml(s.timeframe)}</span>
+                  <span style="font-size:12px; color:var(--text-muted); margin-left:6px;">${HVApi.escapeHtml(s.market_code)}</span>
+                </div>
+                <div style="display:flex; gap:6px; align-items:center;">
+                  <span class="hv-badge ${badgeForClass(cls)}">${HVApi.escapeHtml(cls === 'WAIT' ? 'WAIT / NO TRADE' : cls)}</span>
+                  <span class="hv-badge ${badgeForLife(life)}">${HVApi.escapeHtml(life)}</span>
+                </div>
               </div>
-              <div style="display:flex; gap:6px;">
-                <span class="hv-badge ${s.direction === 'BUY' || s.direction === 'LONG' ? 'hv-badge-bullish' : 'hv-badge-bearish'}">${HVApi.escapeHtml(s.direction)}</span>
-                <span class="hv-badge">${HVApi.escapeHtml(s.trade_status || 'active')}</span>
+
+              <div class="hv-grid-4" style="gap:8px; padding:10px; background:var(--bg-canvas); border:1px solid var(--border-subtle); border-radius:6px; margin-bottom:10px;">
+                <div><div class="hv-micro-label">${s.entry_zone ? 'Entry Zone' : 'Spot / Entry'}</div><div class="tabular-nums" style="font-weight:600; font-size:12.5px;">${HVApi.escapeHtml(s.entry_zone || s.entry_price || '—')}</div></div>
+                <div><div class="hv-micro-label">Stop Loss</div><div class="tabular-nums" style="font-weight:600; font-size:12.5px; color:var(--bearish);">${HVApi.escapeHtml(s.stop_loss || '—')}</div></div>
+                <div><div class="hv-micro-label">Take Profit</div><div class="tabular-nums" style="font-weight:600; font-size:12.5px; color:var(--bullish);">${HVApi.escapeHtml([s.take_profit_1, s.take_profit_2].filter(Boolean).join(' / ') || '—')}</div></div>
+                <div><div class="hv-micro-label">Risk : Reward</div><div class="tabular-nums" style="font-weight:600; font-size:12.5px;">${HVApi.escapeHtml(s.risk_reward_ratio || '—')}</div></div>
               </div>
-            </div>
-            <div class="hv-grid-3" style="gap:8px; padding:10px; background:var(--bg-canvas); border:1px solid var(--border-subtle); border-radius:6px; margin-bottom:10px;">
-              <div><div class="hv-micro-label">Entry</div><div class="tabular-nums" style="font-weight:600;">${HVApi.escapeHtml(s.entry_price || '—')}</div></div>
-              <div><div class="hv-micro-label">Stop Loss</div><div class="tabular-nums" style="font-weight:600; color:var(--bearish);">${HVApi.escapeHtml(s.stop_loss || '—')}</div></div>
-              <div><div class="hv-micro-label">Take Profit</div><div class="tabular-nums" style="font-weight:600; color:var(--bullish);">${HVApi.escapeHtml([s.take_profit_1, s.take_profit_2, s.take_profit_3].filter(Boolean).join(' / ') || '—')}</div></div>
-            </div>
-            ${s.formatted_message ? `<p style="font-size:12.5px; color:var(--text-secondary); margin:0 0 8px; white-space:pre-wrap;">${HVApi.escapeHtml(s.formatted_message)}</p>` : ''}
-            ${s.risk_note ? `<div style="font-size:11.5px; color:var(--text-muted); margin-bottom:8px;">Risk Note: ${HVApi.escapeHtml(s.risk_note)}</div>` : ''}
-            <div class="hv-flex-between" style="font-size:11.5px; color:var(--text-muted); padding-top:8px; border-top:1px solid var(--border-subtle);">
-              <span>${HVApi.escapeHtml(s.published_at || s.created_at)}</span>
-              <button type="button" class="btn btn-secondary btn-sm" onclick="HVDash.go('tools')">Position Calculator</button>
-            </div>
-          </div>
-        `).join('') || '<div class="hv-card" style="grid-column:1/-1; color:var(--text-muted);">No approved trading signals published for the selected filters yet.</div>';
+
+              ${s.rationale || s.formatted_message ? `<div style="font-size:12.5px; color:var(--text-secondary); margin:0 0 8px; white-space:pre-wrap; line-height:1.55;">${HVApi.escapeHtml(s.rationale || s.formatted_message)}</div>` : ''}
+              ${conds.length ? `<ul style="margin:0 0 8px; padding-left:18px; font-size:12px; color:var(--text-secondary);">${conds.map(c => `<li>${HVApi.escapeHtml(c)}</li>`).join('')}</ul>` : ''}
+              ${s.risk_note ? `<div style="font-size:11.5px; color:var(--text-muted); margin-bottom:8px;">Risk Warning: ${HVApi.escapeHtml(s.risk_note)}</div>` : ''}
+
+              <div class="hv-flex-between" style="font-size:11.5px; color:var(--text-muted); padding-top:8px; border-top:1px solid var(--border-subtle); flex-wrap:wrap; gap:6px;">
+                <span>Source: ${HVApi.escapeHtml(s.data_source || s.source_channel || s.source || 'HARSHVIK Engine')} &bull; ${HVApi.escapeHtml(s.data_timestamp ? (s.data_timestamp + ' UTC') : (s.published_at || s.created_at))}</span>
+                <button type="button" class="btn btn-secondary btn-sm" onclick="HVDash.go('tools')">Position Calculator</button>
+              </div>
+            </div>`;
+        }).join('') || '<div class="hv-card" style="grid-column:1/-1; color:var(--text-muted);">No trading signals match the current filters. Select an instrument above and click <strong>Evaluate Live Signal</strong> to analyze real-time market data.</div>';
       };
+
+      document.getElementById('sig-gen-form').addEventListener('submit', async (ev) => {
+        ev.preventDefault();
+        const btn = document.getElementById('sig-gen-btn');
+        btn.disabled = true;
+        btn.textContent = 'Analyzing Live Feed...';
+        try {
+          const gen = await HVApi.post('signals/generate', {
+            instrument: document.getElementById('sig-gen-inst').value,
+            timeframe: document.getElementById('sig-gen-tf').value,
+            with_ai_rationale: true,
+          });
+          HVApi.toast(gen.message || 'Live signal generated.', 'success');
+          const refreshed = await HVApi.get('signals');
+          signals = refreshed.data || [];
+          drawSignals();
+        } catch (err) {
+          HVApi.toast(err.message, 'error');
+        } finally {
+          btn.disabled = false;
+          btn.textContent = 'Evaluate Live Signal';
+        }
+      });
 
       ['sig-mkt-filter', 'sig-dir-filter', 'sig-st-filter'].forEach(id => {
         document.getElementById(id).addEventListener('change', drawSignals);

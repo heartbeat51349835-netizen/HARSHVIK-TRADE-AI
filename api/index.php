@@ -21,6 +21,7 @@ require_once ROOT_PATH . '/services/RazorpayService.php';
 require_once ROOT_PATH . '/services/GeminiService.php';
 require_once ROOT_PATH . '/services/OpenAIService.php';
 require_once ROOT_PATH . '/services/MarketDataService.php';
+require_once ROOT_PATH . '/services/SignalEngineService.php';
 
 require_once __DIR__ . '/routes_auth.php';
 require_once __DIR__ . '/routes_billing.php';

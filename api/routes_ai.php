@@ -462,6 +462,7 @@ function handle_ai_routes(string $method, string $route): bool
 
     if (preg_match('#^ai/assistant/threads/([a-f0-9\-]{36})$#i', $route, $m) && $method === 'GET') {
         $user = Auth::requireUser();
+        SchemaHelper::ensureAssistantSchema();
         $thread = Database::fetchOne(
             'SELECT * FROM assistant_threads WHERE uuid = ? AND user_id = ? LIMIT 1',
             [$m[1], (int)$user['id']]
@@ -470,9 +471,12 @@ function handle_ai_routes(string $method, string $route): bool
             Response::error('Conversation not found.', 404);
         }
         $msgs = Database::fetchAll(
-            'SELECT role, content, created_at FROM assistant_messages WHERE thread_id = ? ORDER BY id ASC',
+            'SELECT role, content, attached_image_id, created_at FROM assistant_messages WHERE thread_id = ? ORDER BY id ASC',
             [$thread['id']]
         );
+        foreach ($msgs as &$msg) {
+            $msg['attached_image_url'] = !empty($msg['attached_image_id']) ? ('/api/ai/image/' . (int)$msg['attached_image_id']) : null;
+        }
         Response::success(['thread' => $thread, 'messages' => $msgs]);
     }
 
@@ -493,12 +497,32 @@ function handle_ai_routes(string $method, string $route): bool
     if ($route === 'ai/assistant/chat' && $method === 'POST') {
         $user = Auth::requireUser();
         Auth::verifyCsrf($user);
+        SchemaHelper::ensureAssistantSchema();
         $userId = (int)$user['id'];
 
-        $body = Security::readJsonBody();
+        $isMultipart = isset($_FILES['chart']) || str_contains(strtolower((string)($_SERVER['CONTENT_TYPE'] ?? '')), 'multipart/form-data');
+        $body = $isMultipart ? $_POST : Security::readJsonBody();
         $message = Security::sanitizeText((string)($body['message'] ?? ''), 2000);
         $threadUuid = Security::sanitizeText((string)($body['thread_uuid'] ?? ''), 36);
         $linkedAnalysisUuid = Security::sanitizeText((string)($body['linked_analysis_uuid'] ?? ''), 36);
+
+        $uploadedImage = null;
+        $attachedImageId = null;
+        if (isset($_FILES['chart']) && ($_FILES['chart']['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE) {
+            require_once dirname(__DIR__) . '/config/config.php';
+            $config = hv_config();
+            $meta = Security::validateChartUpload($_FILES['chart'], $config['app']['max_upload_bytes']);
+            $saved = save_uploaded_chart($_FILES['chart'], $meta, $userId, 'AssistantChart');
+            $attachedImageId = (int)$saved['image_id'];
+            $uploadedImage = [
+                'image_id' => $attachedImageId,
+                'abs_path' => $saved['abs_path'],
+                'mime_type' => $meta['mime'],
+            ];
+            if ($message === '') {
+                $message = 'Please analyze this uploaded chart screenshot.';
+            }
+        }
 
         if ($message === '') {
             Response::error('Message cannot be empty.', 422, 'EMPTY_MESSAGE');
@@ -567,9 +591,12 @@ function handle_ai_routes(string $method, string $route): bool
         }
 
         $isTest = !empty($entitlement['is_test_record']);
-        $aiReply = GeminiService::chatAssistant($history, $message, $linkedReport, $userId, $isTest);
+        $aiReply = GeminiService::chatAssistant($history, $message, $linkedReport, $userId, $isTest, $uploadedImage);
 
-        Database::insert('INSERT INTO assistant_messages (thread_id, role, content) VALUES (?, "user", ?)', [$threadId, $message]);
+        Database::insert(
+            'INSERT INTO assistant_messages (thread_id, role, content, attached_image_id) VALUES (?, "user", ?, ?)',
+            [$threadId, $message, $attachedImageId]
+        );
         Database::insert(
             'INSERT INTO assistant_messages (thread_id, role, content, tokens_used) VALUES (?, "assistant", ?, ?)',
             [$threadId, $aiReply['reply'], $aiReply['tokens_used']]
@@ -582,6 +609,7 @@ function handle_ai_routes(string $method, string $route): bool
         Response::success([
             'thread_uuid' => $threadUuid,
             'reply' => $aiReply['reply'],
+            'attached_image_url' => $attachedImageId ? ('/api/ai/image/' . $attachedImageId) : null,
             'updated_entitlement' => EntitlementService::evaluateFeatureAccess($user, 'ai_trading_assistant'),
         ]);
     }

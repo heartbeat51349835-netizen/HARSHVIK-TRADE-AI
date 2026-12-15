@@ -1,0 +1,17 @@
+# HARSHVIK GROUP / HARSHVIK AI — Search Crawler Rules
+User-agent: *
+Allow: /
+Disallow: /api/
+Disallow: /dashboard/
+Disallow: /admin/
+Disallow: /config/
+Disallow: /core/
+Disallow: /database/
+Disallow: /services/
+Disallow: /storage/
+Disallow: /tests/
+Disallow: /login.html
+Disallow: /register.html
+Disallow: /admin-login.html
+
+Sitemap: https://harshvikgroup.com/sitemap.xml

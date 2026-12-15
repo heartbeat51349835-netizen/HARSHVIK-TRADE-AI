@@ -424,12 +424,47 @@ function handle_trading_routes(string $method, string $route): bool
         SchemaHelper::ensureSignalsSchema();
         $limit = max(1, min(30, (int)($_GET['limit'] ?? 12)));
         $rows = Database::fetchAll(
-            "SELECT uuid, market_code, instrument, timeframe, direction, entry_price, stop_loss, take_profit_1, take_profit_2, take_profit_3, risk_note, formatted_message, trade_status, published_at, created_at
+            "SELECT uuid, source, source_channel, market_code, instrument, timeframe, direction, signal_classification, entry_price, entry_zone, stop_loss, take_profit_1, take_profit_2, take_profit_3, risk_reward_ratio, rationale, technical_conditions_json, risk_note, formatted_message, data_source, data_timestamp, is_live_data, trade_status, expires_at, published_at, created_at
              FROM trading_signals
              WHERE status = 'approved'
              ORDER BY COALESCE(published_at, created_at) DESC, id DESC LIMIT {$limit}"
         );
-        Response::success($rows);
+        Response::success(array_map(static fn($r) => SignalEngineService::formatSignalRow($r), $rows));
+    }
+
+    if ($route === 'signals/market-snapshot' && $method === 'GET') {
+        $user = Auth::requireUser();
+        AccessControlService::enforce($user, 'trading_signals');
+        Response::success([
+            'supported_instruments' => MarketDataService::getSupportedInstruments(),
+            'quotes' => MarketDataService::getLiveQuotes(['XAUUSD', 'BTCUSD', 'ETHUSD', 'EURUSD', 'GBPUSD', 'USDJPY', 'NIFTY 50', 'NAS100']),
+            'provider_mode' => MarketDataService::getActiveProviderMode(),
+            'server_utc' => gmdate('Y-m-d H:i:s') . ' UTC',
+        ]);
+    }
+
+    if ($route === 'signals/generate' && $method === 'POST') {
+        $user = Auth::requireUser();
+        Auth::verifyCsrf($user);
+        $entitlement = AccessControlService::enforce($user, 'trading_signals');
+        $b = Security::readJsonBody();
+        $inst = Security::sanitizeText((string)($b['instrument'] ?? 'XAUUSD'), 64) ?: 'XAUUSD';
+        $tf = strtoupper(Security::sanitizeText((string)($b['timeframe'] ?? '1H'), 16) ?: '1H');
+        $withAi = !isset($b['with_ai_rationale']) || !empty($b['with_ai_rationale']);
+
+        $gen = SignalEngineService::generateAndStoreSignal($inst, $tf, (int)$user['id'], $withAi);
+        if (empty($gen['ok'])) {
+            Response::error(
+                (string)($gen['message'] ?? 'Live market data unavailable; signal could not be generated.'),
+                503,
+                (string)($gen['error_code'] ?? 'LIVE_MARKET_DATA_UNAVAILABLE')
+            );
+        }
+        EntitlementService::consumeAfterSuccess($user, $entitlement, 'trading_signals');
+        Response::success([
+            'signal' => $gen['signal'],
+            'reused' => !empty($gen['reused']),
+        ], !empty($gen['reused']) ? 'Latest live signal returned for this interval.' : 'Signal generated from live market data.');
     }
 
     if ($route === 'signals' && $method === 'GET') {
@@ -445,23 +480,28 @@ function handle_trading_routes(string $method, string $route): bool
         }
         $dir = trim((string)($_GET['direction'] ?? ''));
         if ($dir !== '' && strtoupper($dir) !== 'ALL') {
-            $where[] = 'direction = ?';
+            $where[] = 'UPPER(COALESCE(signal_classification, direction)) = ?';
             $params[] = strtoupper($dir);
-        }
-        $st = trim((string)($_GET['trade_status'] ?? ''));
-        if ($st !== '' && strtoupper($st) !== 'ALL') {
-            $where[] = 'trade_status = ?';
-            $params[] = strtolower($st);
         }
         $sqlWhere = implode(' AND ', $where);
         $rows = Database::fetchAll(
-            "SELECT uuid, source, source_channel, market_code, instrument, timeframe, direction, entry_price, stop_loss, take_profit_1, take_profit_2, take_profit_3, risk_note, raw_message, formatted_message, trade_status, published_at, created_at
+            "SELECT uuid, source, source_channel, market_code, instrument, timeframe, direction, signal_classification, entry_price, entry_zone, stop_loss, take_profit_1, take_profit_2, take_profit_3, risk_reward_ratio, rationale, technical_conditions_json, risk_note, raw_message, formatted_message, data_source, data_timestamp, is_live_data, trade_status, expires_at, published_at, created_at
              FROM trading_signals
              WHERE {$sqlWhere}
              ORDER BY COALESCE(published_at, created_at) DESC, id DESC LIMIT 100",
             $params
         );
-        Response::success($rows);
+        $formatted = array_map(static fn($r) => SignalEngineService::formatSignalRow($r), $rows);
+
+        $st = strtoupper(trim((string)($_GET['trade_status'] ?? '')));
+        if ($st !== '' && $st !== 'ALL') {
+            $formatted = array_values(array_filter($formatted, static function ($r) use ($st) {
+                return strtoupper((string)($r['lifecycle_status'] ?? '')) === $st
+                    || strtoupper((string)($r['trade_status'] ?? '')) === $st;
+            }));
+        }
+
+        Response::success($formatted);
     }
 
     // --- Portfolio Tracker ---

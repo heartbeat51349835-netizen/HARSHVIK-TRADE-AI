@@ -3,9 +3,16 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Trading Signals Centre — HARSHVIK GROUP</title>
-  <link rel="icon" type="image/svg+xml" href="/assets/images/favicon.svg?v=20261215e" />
-  <link rel="stylesheet" href="/assets/css/theme.css?v=20261215e" />
+  <title>Trading Signals Centre — HARSHVIK AI by HARSHVIK GROUP</title>
+  <meta name="description" content="HARSHVIK AI Trading Signals by HARSHVIK GROUP: market-data evaluated BUY, SELL, and WAIT setups with exact risk/reward, timestamps, and transparent sources." />
+  <meta name="robots" content="index, follow" />
+  <link rel="canonical" href="https://harshvikgroup.com/signals.html" />
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="HARSHVIK GROUP" />
+  <meta property="og:title" content="Trading Signals Centre — HARSHVIK AI by HARSHVIK GROUP" />
+  <meta property="og:url" content="https://harshvikgroup.com/signals.html" />
+  <link rel="icon" type="image/svg+xml" href="/assets/images/favicon.svg?v=20261215k" />
+  <link rel="stylesheet" href="/assets/css/theme.css?v=20261215k" />
 </head>
 <body class="hv-public">
   <div id="hv-public-header"></div>
@@ -39,7 +46,7 @@
     </div>
   </main>
   <div id="hv-public-footer"></div>
-  <script src="/assets/js/public-shell.js?v=20261215e"></script>
+  <script src="/assets/js/public-shell.js?v=20261215k"></script>
   <script>
     fetch('/api/public/signals?limit=20')
       .then(r => r.ok ? r.json() : null)
@@ -55,20 +62,24 @@
         box.innerHTML = `
           <div class="hv-table-wrap">
             <table class="hv-table">
-              <thead><tr><th>Instrument</th><th>Market</th><th>Timeframe</th><th>Direction</th><th>Entry</th><th>Stop Loss</th><th>Take Profit</th><th>Status</th></tr></thead>
+              <thead><tr><th>Instrument</th><th>Market</th><th>Timeframe</th><th>Signal</th><th>Entry / Zone</th><th>Stop Loss</th><th>Take Profit</th><th>R:R</th><th>Status</th></tr></thead>
               <tbody>
-                ${rows.map(s => `
+                ${rows.map(s => {
+                  const cls = String(s.signal_classification || s.direction || '').toUpperCase();
+                  const clsBadge = (cls === 'BUY' || cls === 'LONG') ? 'hv-badge-bullish' : (cls === 'SELL' || cls === 'SHORT') ? 'hv-badge-bearish' : 'hv-badge-warning';
+                  return `
                   <tr>
-                    <td><strong>${esc(s.instrument)}</strong></td>
+                    <td><strong>${esc(s.instrument)}</strong><div style="font-size:11px; color:var(--text-muted);">${esc(s.data_source || '')}</div></td>
                     <td>${esc(s.market_code)}</td>
                     <td>${esc(s.timeframe)}</td>
-                    <td><span class="hv-badge ${String(s.direction).toUpperCase() === 'BUY' || String(s.direction).toUpperCase() === 'LONG' ? 'hv-badge-bullish' : 'hv-badge-bearish'}">${esc(s.direction)}</span></td>
-                    <td class="tabular-nums">${esc(s.entry_price || '—')}</td>
+                    <td><span class="hv-badge ${clsBadge}">${esc(cls === 'WAIT' ? 'WAIT / NO TRADE' : cls)}</span></td>
+                    <td class="tabular-nums">${esc(s.entry_zone || s.entry_price || '—')}</td>
                     <td class="tabular-nums">${esc(s.stop_loss || '—')}</td>
                     <td class="tabular-nums">${esc(s.take_profit_1 || '—')}</td>
-                    <td><span class="hv-badge">${esc(s.trade_status || 'Active')}</span></td>
-                  </tr>
-                `).join('')}
+                    <td class="tabular-nums">${esc(s.risk_reward_ratio || '—')}</td>
+                    <td><span class="hv-badge">${esc(s.lifecycle_status || s.trade_status || 'LIVE')}</span></td>
+                  </tr>`;
+                }).join('')}
               </tbody>
             </table>
           </div>`;

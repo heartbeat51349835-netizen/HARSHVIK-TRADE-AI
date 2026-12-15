@@ -832,6 +832,17 @@ body.hv-dash-body .btn-secondary:hover:not(:disabled) {
   color: var(--accent);
 }
 
+/* --- Rich Assistant Markdown Bubbles --- */
+.fv-md { font-size: 13.5px; line-height: 1.62; color: var(--text-primary); }
+.fv-md h1, .fv-md h2, .fv-md h3 { margin: 8px 0 6px; font-size: 14.5px; font-weight: 700; color: var(--text-primary); }
+.fv-md p { margin: 0 0 8px; }
+.fv-md p:last-child { margin-bottom: 0; }
+.fv-md ul, .fv-md ol { margin: 4px 0 8px 18px; padding: 0; }
+.fv-md li { margin-bottom: 3px; }
+.fv-md code { font-family: var(--font-mono); font-size: 12px; background: rgba(148,163,184,0.14); padding: 1px 5px; border-radius: 4px; }
+.fv-md pre { background: #070a11; border: 1px solid var(--border-subtle); border-radius: 6px; padding: 10px 12px; overflow-x: auto; font-size: 12px; margin: 6px 0; }
+.fv-md pre code { background: transparent; padding: 0; }
+
 /* --- Responsive FinTech Breakpoints --- */
 @media (max-width: 1260px) {
   .fv-kpi-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }

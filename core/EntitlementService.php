@@ -193,6 +193,9 @@ class EntitlementService
 
     public static function getAllFeatureStatuses(array $user): array
     {
+        if (class_exists('SchemaHelper')) {
+            SchemaHelper::ensureFeaturesCatalog();
+        }
         $policy = AccessControlService::getGlobalPolicy();
         $features = Database::fetchAll('SELECT * FROM features_catalog ORDER BY id ASC');
         $result = [];

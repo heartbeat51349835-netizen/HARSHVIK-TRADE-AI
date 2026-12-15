@@ -32,6 +32,34 @@ final class SchemaHelper
         }
     }
 
+    public static function ensureFeaturesCatalog(): void
+    {
+        static $checked = false;
+        if ($checked) {
+            return;
+        }
+        $checked = true;
+        try {
+            $defaults = [
+                ['trading_signals', 'Trading Signals', 'Real-time market-data signal evaluation, Telegram & Admin curated trade setups', 1, 49.00, null, 50, 500, 'pro', 1],
+                ['analysis_history', 'Analysis History', 'Saved chart analysis archive, bookmarks, and re-inspection', 1, 19.00, null, 100, 1000, 'starter', 1],
+                ['market_intelligence', 'Market Intelligence', 'Live market quotes and economic calendar feeds', 1, 39.00, null, 50, 500, 'pro', 1],
+                ['technical_indicators', 'Technical Indicators', 'SMC/ICT overlays, structure rules, and indicator guides', 1, 29.00, null, 50, 500, 'starter', 1],
+                ['trading_education', 'Trading Education', 'Rule-based SMC/ICT educational playbooks and reference guides', 1, 29.00, null, 100, 1000, 'starter', 1],
+                ['user_dashboard', 'User Dashboard', 'Core customer workspace and analytics summary access', 1, 0.00, null, null, null, null, 1],
+            ];
+            foreach ($defaults as $row) {
+                Database::execute(
+                    'INSERT IGNORE INTO features_catalog (feature_key, name, description, first_use_free, single_use_price_inr, promo_price_inr, daily_limit, monthly_limit, min_plan_slug, is_enabled)
+                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+                    $row
+                );
+            }
+        } catch (Throwable $e) {
+            error_log('[HARSHVIK_SCHEMA] Features catalog sync skipped: ' . $e->getMessage());
+        }
+    }
+
     public static function ensureSignalsSchema(): void
     {
         static $checked = false;
@@ -39,11 +67,12 @@ final class SchemaHelper
             return;
         }
         $checked = true;
+        self::ensureFeaturesCatalog();
         Database::execute(
             "CREATE TABLE IF NOT EXISTS trading_signals (
                 id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
                 uuid CHAR(36) NOT NULL UNIQUE,
-                source ENUM('manual', 'telegram') NOT NULL DEFAULT 'manual',
+                source ENUM('manual', 'telegram', 'market_engine') NOT NULL DEFAULT 'manual',
                 source_message_id VARCHAR(64) NULL,
                 source_channel VARCHAR(120) NULL,
                 content_hash CHAR(64) NULL,
@@ -51,16 +80,25 @@ final class SchemaHelper
                 instrument VARCHAR(64) NOT NULL,
                 timeframe VARCHAR(16) NOT NULL DEFAULT '1H',
                 direction VARCHAR(16) NOT NULL DEFAULT 'BUY',
+                signal_classification VARCHAR(16) NOT NULL DEFAULT 'BUY',
                 entry_price VARCHAR(64) NULL,
+                entry_zone VARCHAR(120) NULL,
                 stop_loss VARCHAR(64) NULL,
                 take_profit_1 VARCHAR(64) NULL,
                 take_profit_2 VARCHAR(64) NULL,
                 take_profit_3 VARCHAR(64) NULL,
+                risk_reward_ratio VARCHAR(32) NULL,
+                rationale TEXT NULL,
+                technical_conditions_json TEXT NULL,
                 risk_note TEXT NULL,
                 raw_message TEXT NULL,
                 formatted_message TEXT NULL,
+                data_source VARCHAR(120) NULL,
+                data_timestamp DATETIME NULL,
+                is_live_data TINYINT(1) NOT NULL DEFAULT 0,
                 status ENUM('pending', 'approved', 'rejected') NOT NULL DEFAULT 'approved',
-                trade_status ENUM('active', 'target_hit', 'stopped_out', 'closed', 'cancelled') NOT NULL DEFAULT 'active',
+                trade_status VARCHAR(24) NOT NULL DEFAULT 'active',
+                expires_at DATETIME NULL,
                 created_by BIGINT UNSIGNED NULL,
                 published_at DATETIME NULL,
                 created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -71,6 +109,54 @@ final class SchemaHelper
                 INDEX idx_signals_hash (content_hash)
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"
         );
+        try {
+            $cols = Database::fetchAll('SHOW COLUMNS FROM trading_signals');
+            $existing = array_column($cols, 'Field');
+            $colDefs = [
+                'signal_classification' => 'ALTER TABLE trading_signals ADD COLUMN signal_classification VARCHAR(16) NOT NULL DEFAULT "BUY" AFTER direction',
+                'entry_zone' => 'ALTER TABLE trading_signals ADD COLUMN entry_zone VARCHAR(120) NULL AFTER entry_price',
+                'risk_reward_ratio' => 'ALTER TABLE trading_signals ADD COLUMN risk_reward_ratio VARCHAR(32) NULL AFTER take_profit_3',
+                'rationale' => 'ALTER TABLE trading_signals ADD COLUMN rationale TEXT NULL AFTER risk_reward_ratio',
+                'technical_conditions_json' => 'ALTER TABLE trading_signals ADD COLUMN technical_conditions_json TEXT NULL AFTER rationale',
+                'data_source' => 'ALTER TABLE trading_signals ADD COLUMN data_source VARCHAR(120) NULL AFTER formatted_message',
+                'data_timestamp' => 'ALTER TABLE trading_signals ADD COLUMN data_timestamp DATETIME NULL AFTER data_source',
+                'is_live_data' => 'ALTER TABLE trading_signals ADD COLUMN is_live_data TINYINT(1) NOT NULL DEFAULT 0 AFTER data_timestamp',
+                'expires_at' => 'ALTER TABLE trading_signals ADD COLUMN expires_at DATETIME NULL AFTER trade_status',
+            ];
+            foreach ($colDefs as $colName => $ddl) {
+                if (!in_array($colName, $existing, true)) {
+                    Database::execute($ddl);
+                }
+            }
+            foreach ($cols as $c) {
+                if (($c['Field'] ?? '') === 'source' && !str_contains(strtolower((string)($c['Type'] ?? '')), 'market_engine')) {
+                    Database::execute("ALTER TABLE trading_signals MODIFY COLUMN source ENUM('manual', 'telegram', 'market_engine') NOT NULL DEFAULT 'manual'");
+                }
+                if (($c['Field'] ?? '') === 'trade_status' && str_starts_with(strtolower((string)($c['Type'] ?? '')), 'enum(')) {
+                    Database::execute("ALTER TABLE trading_signals MODIFY COLUMN trade_status VARCHAR(24) NOT NULL DEFAULT 'active'");
+                }
+            }
+        } catch (Throwable $e) {
+            error_log('[HARSHVIK_SCHEMA] Signals column guard skipped: ' . $e->getMessage());
+        }
+    }
+
+    public static function ensureAssistantSchema(): void
+    {
+        static $checked = false;
+        if ($checked) {
+            return;
+        }
+        $checked = true;
+        try {
+            $cols = Database::fetchAll('SHOW COLUMNS FROM assistant_messages');
+            $existing = array_column($cols, 'Field');
+            if (!in_array('attached_image_id', $existing, true)) {
+                Database::execute('ALTER TABLE assistant_messages ADD COLUMN attached_image_id BIGINT UNSIGNED NULL AFTER content');
+            }
+        } catch (Throwable $e) {
+            error_log('[HARSHVIK_SCHEMA] Assistant column guard skipped: ' . $e->getMessage());
+        }
     }
 
     public static function ensurePortfolioSchema(): void
