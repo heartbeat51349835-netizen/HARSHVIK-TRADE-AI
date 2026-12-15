@@ -559,4 +559,29 @@ check('Technical SEO, sitemap.xml, robots.txt & HARSHVIK AI / GROUP metadata are
   assert.ok(dash.includes('noindex, nofollow') && login.includes('noindex, nofollow'));
 });
 
+console.log('\n18. Verifying Three-Section Trading Signals Upgrade (Live Feed, Admin Signals, AI Signals)...');
+check('Migration 008, LiveMessagingService, Webhook routes & separated signal endpoints exist', () => {
+  const mig8 = fs.readFileSync(path.join(root, 'database/migrations/008_signals_three_modules.sql'), 'utf8');
+  const schema = fs.readFileSync(path.join(root, 'core/SchemaHelper.php'), 'utf8');
+  const msg = fs.readFileSync(path.join(root, 'services/LiveMessagingService.php'), 'utf8');
+  const wh = fs.readFileSync(path.join(root, 'api/routes_webhooks.php'), 'utf8');
+  const tr = fs.readFileSync(path.join(root, 'api/routes_trading.php'), 'utf8');
+  const adm = fs.readFileSync(path.join(root, 'api/routes_admin.php'), 'utf8');
+  assert.ok(mig8.includes('signal_sources') && mig8.includes('live_signal_messages') && mig8.includes('admin_signal_audit_logs'));
+  assert.ok(schema.includes('live_signal_messages') && schema.includes('admin_signal_audit_logs'));
+  assert.ok(msg.includes('ingestTelegramUpdate') && msg.includes('ingestWhatsAppWebhook') && msg.includes('verifyWhatsAppSignature') && msg.includes('broadcastAdminSignal'));
+  assert.ok(wh.includes('webhooks/telegram') && wh.includes('webhooks/whatsapp') && wh.includes('hub_challenge'));
+  assert.ok(tr.includes("route === 'signals/live-feed'") && tr.includes("route === 'signals/admin-published'") && tr.includes("route === 'signals/ai-market'") && tr.includes('signals/media/'));
+  assert.ok(adm.includes("route === 'admin/signals/sources'") && adm.includes('admin/signals/sync-telegram'));
+});
+check('Customer & Admin UI enforce three independent feeds with distinct TELEGRAM/WHATSAPP/ADMIN/AI GENERATED badges', () => {
+  const dashHtml = fs.readFileSync(path.join(root, 'dashboard/index.html'), 'utf8');
+  const dashJs = fs.readFileSync(path.join(root, 'assets/js/dashboard.js'), 'utf8');
+  const admJs = fs.readFileSync(path.join(root, 'assets/js/admin.js'), 'utf8');
+  assert.ok(!dashHtml.includes('data-view="live-feed"'), 'Keep three sections inside existing Trading Signals module');
+  assert.ok(dashJs.includes('data-sig-tab="live-feed"') && dashJs.includes('data-sig-tab="admin-signals"') && dashJs.includes('data-sig-tab="ai-signals"'));
+  assert.ok(dashJs.includes('hv-origin-tg') && dashJs.includes('hv-origin-wa') && dashJs.includes('hv-origin-admin') && dashJs.includes('hv-origin-ai'));
+  assert.ok(admJs.includes('Admin Signal Composer') && admJs.includes('as-preview-btn') && admJs.includes('as-ext-tg') && admJs.includes('adm-src-form'));
+});
+
 console.log(`\nALL ${passed} VERIFICATION CHECKS PASSED.`);

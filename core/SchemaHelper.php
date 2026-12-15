@@ -122,6 +122,12 @@ final class SchemaHelper
                 'data_timestamp' => 'ALTER TABLE trading_signals ADD COLUMN data_timestamp DATETIME NULL AFTER data_source',
                 'is_live_data' => 'ALTER TABLE trading_signals ADD COLUMN is_live_data TINYINT(1) NOT NULL DEFAULT 0 AFTER data_timestamp',
                 'expires_at' => 'ALTER TABLE trading_signals ADD COLUMN expires_at DATETIME NULL AFTER trade_status',
+                'chart_image_path' => 'ALTER TABLE trading_signals ADD COLUMN chart_image_path VARCHAR(255) NULL AFTER formatted_message',
+                'chart_image_mime' => 'ALTER TABLE trading_signals ADD COLUMN chart_image_mime VARCHAR(64) NULL AFTER chart_image_path',
+                'is_pinned' => 'ALTER TABLE trading_signals ADD COLUMN is_pinned TINYINT(1) NOT NULL DEFAULT 0 AFTER status',
+                'entry_type' => 'ALTER TABLE trading_signals ADD COLUMN entry_type VARCHAR(24) NOT NULL DEFAULT "price" AFTER entry_zone',
+                'external_publish_targets_json' => 'ALTER TABLE trading_signals ADD COLUMN external_publish_targets_json TEXT NULL AFTER expires_at',
+                'external_publish_results_json' => 'ALTER TABLE trading_signals ADD COLUMN external_publish_results_json TEXT NULL AFTER external_publish_targets_json',
             ];
             foreach ($colDefs as $colName => $ddl) {
                 if (!in_array($colName, $existing, true)) {
@@ -139,6 +145,69 @@ final class SchemaHelper
         } catch (Throwable $e) {
             error_log('[HARSHVIK_SCHEMA] Signals column guard skipped: ' . $e->getMessage());
         }
+
+        // Dedicated tables for Live Message Feed (Telegram + WhatsApp), Source Config, and Admin Signal Audit History
+        Database::execute(
+            "CREATE TABLE IF NOT EXISTS signal_sources (
+                id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+                uuid CHAR(36) NOT NULL UNIQUE,
+                provider ENUM('telegram_channel', 'telegram_bot', 'whatsapp') NOT NULL,
+                source_name VARCHAR(120) NOT NULL,
+                external_source_id VARCHAR(128) NOT NULL,
+                is_enabled TINYINT(1) NOT NULL DEFAULT 1,
+                last_event_at DATETIME NULL,
+                last_status VARCHAR(32) NOT NULL DEFAULT 'awaiting_test',
+                last_error VARCHAR(500) NULL,
+                meta_json TEXT NULL,
+                created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                PRIMARY KEY (id),
+                UNIQUE KEY uniq_sig_source (provider, external_source_id),
+                INDEX idx_sig_source_enabled (provider, is_enabled)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"
+        );
+        Database::execute(
+            "CREATE TABLE IF NOT EXISTS live_signal_messages (
+                id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+                uuid CHAR(36) NOT NULL UNIQUE,
+                source_type ENUM('telegram_channel', 'telegram_bot', 'whatsapp') NOT NULL,
+                origin_label ENUM('TELEGRAM', 'WHATSAPP') NOT NULL,
+                source_id BIGINT UNSIGNED NULL,
+                source_name VARCHAR(120) NOT NULL,
+                external_chat_id VARCHAR(128) NOT NULL DEFAULT '',
+                external_message_id VARCHAR(128) NOT NULL DEFAULT '',
+                dedupe_key VARCHAR(190) NOT NULL,
+                sender_name VARCHAR(120) NULL,
+                sender_handle VARCHAR(120) NULL,
+                message_text MEDIUMTEXT NULL,
+                caption_text TEXT NULL,
+                media_type ENUM('none', 'image', 'document', 'video', 'audio') NOT NULL DEFAULT 'none',
+                media_mime VARCHAR(96) NULL,
+                media_filename VARCHAR(180) NULL,
+                media_local_path VARCHAR(255) NULL,
+                external_timestamp DATETIME NULL,
+                raw_payload_json MEDIUMTEXT NULL,
+                created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                PRIMARY KEY (id),
+                UNIQUE KEY uniq_lsm_dedupe (dedupe_key),
+                INDEX idx_lsm_source_time (source_type, external_timestamp, id),
+                INDEX idx_lsm_created (created_at)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"
+        );
+        Database::execute(
+            "CREATE TABLE IF NOT EXISTS admin_signal_audit_logs (
+                id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+                signal_uuid CHAR(36) NOT NULL,
+                admin_user_id BIGINT UNSIGNED NULL,
+                action VARCHAR(32) NOT NULL,
+                previous_snapshot_json MEDIUMTEXT NULL,
+                new_snapshot_json MEDIUMTEXT NULL,
+                note VARCHAR(255) NULL,
+                created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                PRIMARY KEY (id),
+                INDEX idx_asa_signal (signal_uuid, created_at)
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci"
+        );
     }
 
     public static function ensureAssistantSchema(): void

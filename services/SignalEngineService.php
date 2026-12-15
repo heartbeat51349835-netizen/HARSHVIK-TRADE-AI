@@ -389,6 +389,9 @@ class SignalEngineService
         $row['risk_reward_ratio'] = $rr ?: ($cls === 'WAIT' ? 'WAIT / No Setup' : '—');
         $row['technical_conditions'] = $conditions;
         $row['is_live_data'] = !empty($row['is_live_data']);
+        $row['is_pinned'] = !empty($row['is_pinned']);
+        $row['origin_label'] = ($row['source'] ?? '') === 'market_engine' ? 'AI GENERATED' : 'ADMIN';
+        $row['chart_image_url'] = !empty($row['chart_image_path']) ? ('/api/signals/media/admin/' . ($row['uuid'] ?? '')) : null;
         return $row;
     }
 

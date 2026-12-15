@@ -843,6 +843,37 @@ body.hv-dash-body .btn-secondary:hover:not(:disabled) {
 .fv-md pre { background: #070a11; border: 1px solid var(--border-subtle); border-radius: 6px; padding: 10px 12px; overflow-x: auto; font-size: 12px; margin: 6px 0; }
 .fv-md pre code { background: transparent; padding: 0; }
 
+/* --- Trading Signals Three-Section Tabs & Origin Badges --- */
+.fv-sig-tabs {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  border-bottom: 1px solid var(--border-subtle);
+  padding-bottom: 12px;
+  margin-bottom: 16px;
+}
+.fv-sig-tab {
+  padding: 8px 14px;
+  border-radius: 8px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+.fv-sig-tab:hover { border-color: var(--border-strong); color: var(--text-primary); }
+.fv-sig-tab.active {
+  background: var(--accent-dim);
+  border-color: var(--accent-border);
+  color: var(--accent);
+}
+.hv-origin-tg { background: rgba(56, 189, 248, 0.14); color: #38bdf8; border: 1px solid rgba(56, 189, 248, 0.35); }
+.hv-origin-wa { background: rgba(34, 197, 94, 0.14); color: #22c55e; border: 1px solid rgba(34, 197, 94, 0.35); }
+.hv-origin-admin { background: rgba(245, 158, 11, 0.15); color: #f59e0b; border: 1px solid rgba(245, 158, 11, 0.35); }
+.hv-origin-ai { background: rgba(168, 85, 247, 0.15); color: #c084fc; border: 1px solid rgba(168, 85, 247, 0.35); }
+
 /* --- Responsive FinTech Breakpoints --- */
 @media (max-width: 1260px) {
   .fv-kpi-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }

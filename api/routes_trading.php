@@ -419,17 +419,199 @@ function handle_trading_routes(string $method, string $route): bool
         Response::success(MarketDataService::getEconomicCalendar());
     }
 
-    // --- Public & Authenticated Trading Signals ---
+    // --- Public & Authenticated Trading Signals (Three Independent Modules) ---
     if ($route === 'public/signals' && $method === 'GET') {
         SchemaHelper::ensureSignalsSchema();
         $limit = max(1, min(30, (int)($_GET['limit'] ?? 12)));
         $rows = Database::fetchAll(
-            "SELECT uuid, source, source_channel, market_code, instrument, timeframe, direction, signal_classification, entry_price, entry_zone, stop_loss, take_profit_1, take_profit_2, take_profit_3, risk_reward_ratio, rationale, technical_conditions_json, risk_note, formatted_message, data_source, data_timestamp, is_live_data, trade_status, expires_at, published_at, created_at
+            "SELECT uuid, source, source_channel, market_code, instrument, timeframe, direction, signal_classification, entry_price, entry_zone, stop_loss, take_profit_1, take_profit_2, take_profit_3, risk_reward_ratio, rationale, technical_conditions_json, risk_note, formatted_message, chart_image_path, is_pinned, data_source, data_timestamp, is_live_data, trade_status, expires_at, published_at, created_at
              FROM trading_signals
-             WHERE status = 'approved'
-             ORDER BY COALESCE(published_at, created_at) DESC, id DESC LIMIT {$limit}"
+             WHERE status = 'approved' AND source IN ('manual', 'market_engine')
+             ORDER BY is_pinned DESC, COALESCE(published_at, created_at) DESC, id DESC LIMIT {$limit}"
         );
         Response::success(array_map(static fn($r) => SignalEngineService::formatSignalRow($r), $rows));
+    }
+
+    // Secure Signal & Live Feed Media Streamer
+    if (preg_match('#^signals/media/(live|admin)/([a-f0-9\-]{36})$#i', $route, $m) && $method === 'GET') {
+        $user = Auth::requireUser();
+        AccessControlService::enforce($user, 'trading_signals');
+        SchemaHelper::ensureSignalsSchema();
+
+        $kind = strtolower($m[1]);
+        $uuid = $m[2];
+        $relPath = '';
+        $mime = 'application/octet-stream';
+        $filename = null;
+
+        if ($kind === 'live') {
+            $row = Database::fetchOne(
+                'SELECT media_local_path, media_mime, media_filename FROM live_signal_messages WHERE uuid = ? LIMIT 1',
+                [$uuid]
+            );
+            if ($row === null || empty($row['media_local_path'])) {
+                Response::error('Media not found.', 404);
+            }
+            $relPath = (string)$row['media_local_path'];
+            $mime = (string)($row['media_mime'] ?: 'application/octet-stream');
+            $filename = $row['media_filename'] ?: null;
+        } else {
+            $row = Database::fetchOne(
+                'SELECT chart_image_path, chart_image_mime, status FROM trading_signals WHERE uuid = ? LIMIT 1',
+                [$uuid]
+            );
+            if ($row === null || empty($row['chart_image_path']) || ($row['status'] !== 'approved' && !Auth::isAdmin($user))) {
+                Response::error('Signal image not found.', 404);
+            }
+            $relPath = (string)$row['chart_image_path'];
+            $mime = (string)($row['chart_image_mime'] ?: 'image/png');
+        }
+
+        $baseDir = realpath(UPLOAD_PATH . DIRECTORY_SEPARATOR . 'signals');
+        $absPath = realpath(UPLOAD_PATH . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, $relPath));
+        if (!$baseDir || !$absPath || !str_starts_with($absPath, $baseDir) || !is_file($absPath)) {
+            Response::error('Media file missing on disk.', 404);
+        }
+
+        header('Content-Type: ' . $mime);
+        header('X-Content-Type-Options: nosniff');
+        header('Cache-Control: private, max-age=3600');
+        if ($filename) {
+            header('Content-Disposition: inline; filename="' . preg_replace('/[^a-zA-Z0-9._\-]/', '_', $filename) . '"');
+        }
+        readfile($absPath);
+        exit;
+    }
+
+    // SECTION 1: LIVE MESSAGE FEED (Telegram Channel/Group, Telegram Bot & WhatsApp Cloud API)
+    if ($route === 'signals/live-feed' && $method === 'GET') {
+        $user = Auth::requireUser();
+        AccessControlService::enforce($user, 'trading_signals');
+        SchemaHelper::ensureSignalsSchema();
+
+        $srcFilter = strtolower(trim((string)($_GET['source'] ?? 'all')));
+        $q = trim((string)($_GET['q'] ?? ''));
+        $page = max(1, (int)($_GET['page'] ?? 1));
+        $limit = max(5, min(50, (int)($_GET['limit'] ?? 20)));
+        $offset = ($page - 1) * $limit;
+
+        $where = ['1=1'];
+        $params = [];
+        if (in_array($srcFilter, ['telegram_channel', 'telegram_bot', 'whatsapp'], true)) {
+            $where[] = 'source_type = ?';
+            $params[] = $srcFilter;
+        }
+        if ($q !== '') {
+            $where[] = '(message_text LIKE ? OR caption_text LIKE ? OR sender_name LIKE ? OR source_name LIKE ?)';
+            $like = '%' . $q . '%';
+            array_push($params, $like, $like, $like, $like);
+        }
+        $sqlWhere = implode(' AND ', $where);
+
+        $total = (int)(Database::fetchOne("SELECT COUNT(*) AS c FROM live_signal_messages WHERE {$sqlWhere}", $params)['c'] ?? 0);
+        $rows = Database::fetchAll(
+            "SELECT uuid, source_type, origin_label, source_name, sender_name, sender_handle, message_text, caption_text, media_type, media_mime, media_filename, media_local_path, external_timestamp, created_at
+             FROM live_signal_messages
+             WHERE {$sqlWhere}
+             ORDER BY COALESCE(external_timestamp, created_at) DESC, id DESC
+             LIMIT {$limit} OFFSET {$offset}",
+            $params
+        );
+
+        foreach ($rows as &$r) {
+            $r['source_type_label'] = match ($r['source_type']) {
+                'telegram_channel' => 'Telegram Channel/Group',
+                'telegram_bot' => 'Telegram Bot',
+                'whatsapp' => 'WhatsApp',
+                default => 'Live Source',
+            };
+            $r['media_url'] = !empty($r['media_local_path']) ? ('/api/signals/media/live/' . $r['uuid']) : null;
+            unset($r['media_local_path']);
+        }
+        unset($r);
+
+        Response::success([
+            'messages' => $rows,
+            'pagination' => [
+                'page' => $page,
+                'limit' => $limit,
+                'total' => $total,
+                'total_pages' => max(1, (int)ceil($total / $limit)),
+            ],
+            'server_utc' => gmdate('Y-m-d H:i:s') . ' UTC',
+        ]);
+    }
+
+    // SECTION 2: ADMIN PUBLISHED SIGNALS ONLY
+    if ($route === 'signals/admin-published' && $method === 'GET') {
+        $user = Auth::requireUser();
+        AccessControlService::enforce($user, 'trading_signals');
+        SchemaHelper::ensureSignalsSchema();
+
+        $where = ["status = 'approved'", "source = 'manual'"];
+        $params = [];
+        $mkt = trim((string)($_GET['market'] ?? ''));
+        if ($mkt !== '' && strtoupper($mkt) !== 'ALL') {
+            $where[] = 'market_code = ?';
+            $params[] = $mkt;
+        }
+        $dir = trim((string)($_GET['direction'] ?? ''));
+        if ($dir !== '' && strtoupper($dir) !== 'ALL') {
+            $where[] = 'UPPER(COALESCE(signal_classification, direction)) = ?';
+            $params[] = strtoupper($dir);
+        }
+        $sqlWhere = implode(' AND ', $where);
+        $rows = Database::fetchAll(
+            "SELECT uuid, source, source_channel, market_code, instrument, timeframe, direction, signal_classification, entry_price, entry_zone, entry_type, stop_loss, take_profit_1, take_profit_2, take_profit_3, risk_reward_ratio, rationale, risk_note, formatted_message, chart_image_path, is_pinned, trade_status, expires_at, published_at, created_at
+             FROM trading_signals
+             WHERE {$sqlWhere}
+             ORDER BY is_pinned DESC, COALESCE(published_at, created_at) DESC, id DESC LIMIT 100",
+            $params
+        );
+        $formatted = array_map(static fn($r) => SignalEngineService::formatSignalRow($r), $rows);
+
+        $st = strtoupper(trim((string)($_GET['trade_status'] ?? '')));
+        if ($st !== '' && $st !== 'ALL') {
+            $formatted = array_values(array_filter($formatted, static fn($r) => strtoupper((string)$r['lifecycle_status']) === $st));
+        }
+
+        Response::success($formatted);
+    }
+
+    // SECTION 3: AI MARKET SIGNALS ONLY
+    if ($route === 'signals/ai-market' && $method === 'GET') {
+        $user = Auth::requireUser();
+        AccessControlService::enforce($user, 'trading_signals');
+        SchemaHelper::ensureSignalsSchema();
+
+        $where = ["status = 'approved'", "source = 'market_engine'"];
+        $params = [];
+        $mkt = trim((string)($_GET['market'] ?? ''));
+        if ($mkt !== '' && strtoupper($mkt) !== 'ALL') {
+            $where[] = 'market_code = ?';
+            $params[] = $mkt;
+        }
+        $dir = trim((string)($_GET['direction'] ?? ''));
+        if ($dir !== '' && strtoupper($dir) !== 'ALL') {
+            $where[] = 'UPPER(COALESCE(signal_classification, direction)) = ?';
+            $params[] = strtoupper($dir);
+        }
+        $sqlWhere = implode(' AND ', $where);
+        $rows = Database::fetchAll(
+            "SELECT uuid, source, source_channel, market_code, instrument, timeframe, direction, signal_classification, entry_price, entry_zone, stop_loss, take_profit_1, take_profit_2, take_profit_3, risk_reward_ratio, rationale, technical_conditions_json, risk_note, formatted_message, data_source, data_timestamp, is_live_data, trade_status, expires_at, published_at, created_at
+             FROM trading_signals
+             WHERE {$sqlWhere}
+             ORDER BY COALESCE(published_at, created_at) DESC, id DESC LIMIT 100",
+            $params
+        );
+        $formatted = array_map(static fn($r) => SignalEngineService::formatSignalRow($r), $rows);
+
+        $st = strtoupper(trim((string)($_GET['trade_status'] ?? '')));
+        if ($st !== '' && $st !== 'ALL') {
+            $formatted = array_values(array_filter($formatted, static fn($r) => strtoupper((string)$r['lifecycle_status']) === $st));
+        }
+
+        Response::success($formatted);
     }
 
     if ($route === 'signals/market-snapshot' && $method === 'GET') {
@@ -464,7 +646,7 @@ function handle_trading_routes(string $method, string $route): bool
         Response::success([
             'signal' => $gen['signal'],
             'reused' => !empty($gen['reused']),
-        ], !empty($gen['reused']) ? 'Latest live signal returned for this interval.' : 'Signal generated from live market data.');
+        ], !empty($gen['reused']) ? 'Latest live AI Market Signal returned for this interval.' : 'AI Market Signal generated from live market data.');
     }
 
     if ($route === 'signals' && $method === 'GET') {
@@ -485,10 +667,10 @@ function handle_trading_routes(string $method, string $route): bool
         }
         $sqlWhere = implode(' AND ', $where);
         $rows = Database::fetchAll(
-            "SELECT uuid, source, source_channel, market_code, instrument, timeframe, direction, signal_classification, entry_price, entry_zone, stop_loss, take_profit_1, take_profit_2, take_profit_3, risk_reward_ratio, rationale, technical_conditions_json, risk_note, raw_message, formatted_message, data_source, data_timestamp, is_live_data, trade_status, expires_at, published_at, created_at
+            "SELECT uuid, source, source_channel, market_code, instrument, timeframe, direction, signal_classification, entry_price, entry_zone, stop_loss, take_profit_1, take_profit_2, take_profit_3, risk_reward_ratio, rationale, technical_conditions_json, risk_note, raw_message, formatted_message, chart_image_path, is_pinned, data_source, data_timestamp, is_live_data, trade_status, expires_at, published_at, created_at
              FROM trading_signals
              WHERE {$sqlWhere}
-             ORDER BY COALESCE(published_at, created_at) DESC, id DESC LIMIT 100",
+             ORDER BY is_pinned DESC, COALESCE(published_at, created_at) DESC, id DESC LIMIT 100",
             $params
         );
         $formatted = array_map(static fn($r) => SignalEngineService::formatSignalRow($r), $rows);

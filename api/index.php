@@ -22,12 +22,14 @@ require_once ROOT_PATH . '/services/GeminiService.php';
 require_once ROOT_PATH . '/services/OpenAIService.php';
 require_once ROOT_PATH . '/services/MarketDataService.php';
 require_once ROOT_PATH . '/services/SignalEngineService.php';
+require_once ROOT_PATH . '/services/LiveMessagingService.php';
 
 require_once __DIR__ . '/routes_auth.php';
 require_once __DIR__ . '/routes_billing.php';
 require_once __DIR__ . '/routes_ai.php';
 require_once __DIR__ . '/routes_trading.php';
 require_once __DIR__ . '/routes_admin.php';
+require_once __DIR__ . '/routes_webhooks.php';
 
 $method = strtoupper($_SERVER['REQUEST_METHOD'] ?? 'GET');
 if ($method === 'OPTIONS') {
@@ -59,6 +61,9 @@ try {
         exit;
     }
     if (handle_admin_routes($method, $route)) {
+        exit;
+    }
+    if (handle_webhook_routes($method, $route)) {
         exit;
     }
 

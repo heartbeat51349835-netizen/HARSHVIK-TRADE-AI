@@ -678,37 +678,72 @@ function handle_admin_routes(string $method, string $route): bool
         }
     }
 
-    // --- Admin Signal Management (Manual Creation, AI Formatting, Duplicate Detection, Approval & Telegram Prep) ---
+    // --- Admin Signal Management (Live Message Feed Config, Admin Signal Composer, Audit & AI Signals) ---
     if ($route === 'admin/signals' && $method === 'GET') {
         SchemaHelper::ensureSignalsSchema();
-        $signals = Database::fetchAll('SELECT * FROM trading_signals ORDER BY id DESC LIMIT 150');
-        $tgSettings = Database::fetchAll("SELECT setting_key, setting_value FROM website_settings WHERE setting_key IN ('telegram_channel_id', 'telegram_auto_publish', 'telegram_integration_status')");
-        $tgMap = [];
-        foreach ($tgSettings as $s) {
-            $tgMap[$s['setting_key']] = $s['setting_value'];
+        require_once dirname(__DIR__) . '/config/config.php';
+        $appUrl = rtrim((string)(hv_config()['app']['url'] ?? 'https://harshvikgroup.com'), '/');
+
+        $adminRows = Database::fetchAll(
+            "SELECT * FROM trading_signals WHERE source = 'manual' ORDER BY is_pinned DESC, id DESC LIMIT 150"
+        );
+        $aiRows = Database::fetchAll(
+            "SELECT * FROM trading_signals WHERE source = 'market_engine' ORDER BY id DESC LIMIT 100"
+        );
+        $liveMsgs = Database::fetchAll(
+            'SELECT uuid, source_type, origin_label, source_name, sender_name, sender_handle, message_text, caption_text, media_type, media_filename, media_local_path, external_timestamp, created_at
+             FROM live_signal_messages ORDER BY COALESCE(external_timestamp, created_at) DESC, id DESC LIMIT 40'
+        );
+        foreach ($liveMsgs as &$lm) {
+            $lm['media_url'] = !empty($lm['media_local_path']) ? ('/api/signals/media/live/' . $lm['uuid']) : null;
+            unset($lm['media_local_path']);
         }
+        unset($lm);
+
+        $auditLogs = Database::fetchAll(
+            'SELECT l.id, l.signal_uuid, l.admin_user_id, l.action, l.note, l.created_at, u.full_name AS admin_name
+             FROM admin_signal_audit_logs l
+             LEFT JOIN users u ON u.id = l.admin_user_id
+             ORDER BY l.id DESC LIMIT 50'
+        );
+        $integrationErrors = Database::fetchAll(
+            "SELECT id, feature_key, provider, model, latency_ms, created_at
+             FROM api_usage_logs
+             WHERE status = 'error' AND feature_key IN ('trading_signals', 'live_signals_telegram', 'live_signals_whatsapp')
+             ORDER BY id DESC LIMIT 25"
+        );
+
         Response::success([
-            'signals' => $signals,
-            'telegram_config' => [
-                'channel_id' => $tgMap['telegram_channel_id'] ?? '',
-                'auto_publish' => ($tgMap['telegram_auto_publish'] ?? '0') === '1',
-                'bot_configured' => trim((string)hv_env('TELEGRAM_BOT_TOKEN', '')) !== '',
+            'admin_signals' => array_map(static fn($r) => SignalEngineService::formatSignalRow($r), $adminRows),
+            'ai_signals' => array_map(static fn($r) => SignalEngineService::formatSignalRow($r), $aiRows),
+            'live_messages' => $liveMsgs,
+            'audit_logs' => $auditLogs,
+            'integration_errors' => $integrationErrors,
+            'telegram_status' => LiveMessagingService::getTelegramConnectionStatus(),
+            'whatsapp_status' => LiveMessagingService::getWhatsAppConnectionStatus(),
+            'market_data_mode' => MarketDataService::getActiveProviderMode(),
+            'webhook_urls' => [
+                'telegram' => $appUrl . '/api/webhooks/telegram',
+                'whatsapp' => $appUrl . '/api/webhooks/whatsapp',
             ],
         ]);
     }
 
     if ($route === 'admin/signals' && $method === 'POST') {
         SchemaHelper::ensureSignalsSchema();
-        $b = Security::readJsonBody();
+        $isMultipart = isset($_FILES['chart_image']) || str_contains(strtolower((string)($_SERVER['CONTENT_TYPE'] ?? '')), 'multipart/form-data');
+        $b = $isMultipart ? $_POST : Security::readJsonBody();
+
         $rawMsg = trim((string)($b['raw_message'] ?? ''));
         $useAiFormat = !empty($b['format_with_ai']) && $rawMsg !== '';
 
         $parsed = [
             'market_code' => Security::sanitizeText($b['market_code'] ?? 'FOREX', 32) ?: 'FOREX',
-            'instrument' => Security::sanitizeText($b['instrument'] ?? '', 64),
-            'timeframe' => Security::sanitizeText($b['timeframe'] ?? '1H', 16) ?: '1H',
+            'instrument' => strtoupper(Security::sanitizeText($b['instrument'] ?? '', 64)),
+            'timeframe' => strtoupper(Security::sanitizeText($b['timeframe'] ?? '1H', 16) ?: '1H'),
             'direction' => strtoupper(Security::sanitizeText($b['direction'] ?? 'BUY', 16)) ?: 'BUY',
             'entry_price' => Security::sanitizeText($b['entry_price'] ?? '', 64),
+            'entry_zone' => Security::sanitizeText($b['entry_zone'] ?? '', 120),
             'stop_loss' => Security::sanitizeText($b['stop_loss'] ?? '', 64),
             'take_profit_1' => Security::sanitizeText($b['take_profit_1'] ?? '', 64),
             'take_profit_2' => Security::sanitizeText($b['take_profit_2'] ?? '', 64),
@@ -730,32 +765,60 @@ function handle_admin_routes(string $method, string $route): bool
         }
 
         if ($parsed['instrument'] === '') {
-            Response::error('Instrument is required to publish or queue a signal.', 422);
+            Response::error('Instrument is required to publish a signal.', 422);
+        }
+        if (!in_array($parsed['direction'], ['BUY', 'SELL'], true)) {
+            $parsed['direction'] = 'BUY';
         }
 
-        $hashSeed = strtoupper($parsed['market_code'] . '|' . $parsed['instrument'] . '|' . $parsed['direction'] . '|' . $parsed['entry_price'] . '|' . $parsed['stop_loss'] . '|' . $parsed['take_profit_1'] . '|' . substr($rawMsg, 0, 120));
+        $chartImgPath = null;
+        $chartImgMime = null;
+        if (isset($_FILES['chart_image']) && ($_FILES['chart_image']['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE) {
+            $storedMedia = LiveMessagingService::storeUploadedSignalImage($_FILES['chart_image']);
+            $chartImgPath = $storedMedia['rel_path'];
+            $chartImgMime = $storedMedia['mime'];
+        }
+
+        $entryPrimary = $parsed['entry_price'] !== '' ? $parsed['entry_price'] : $parsed['entry_zone'];
+        $hashSeed = strtoupper($parsed['market_code'] . '|' . $parsed['instrument'] . '|' . $parsed['timeframe'] . '|' . $parsed['direction'] . '|' . $entryPrimary . '|' . $parsed['stop_loss'] . '|' . $parsed['take_profit_1']);
         $contentHash = hash('sha256', $hashSeed);
-        $dup = Database::fetchOne('SELECT id, uuid FROM trading_signals WHERE content_hash = ? LIMIT 1', [$contentHash]);
+        $dup = Database::fetchOne('SELECT id, uuid FROM trading_signals WHERE content_hash = ? AND source = "manual" LIMIT 1', [$contentHash]);
         if ($dup !== null && empty($b['allow_duplicate'])) {
-            Response::error('Duplicate signal detected (identical setup parameters already exist).', 409, 'DUPLICATE_SIGNAL');
+            Response::error('Duplicate Admin signal detected with identical setup parameters.', 409, 'DUPLICATE_SIGNAL');
         }
 
         $status = in_array($b['status'] ?? 'approved', ['pending', 'approved', 'rejected'], true) ? $b['status'] : 'approved';
-        $tradeStatus = in_array($b['trade_status'] ?? 'active', ['active', 'target_hit', 'stopped_out', 'closed', 'cancelled'], true) ? $b['trade_status'] : 'active';
+        $tradeStatus = in_array($b['trade_status'] ?? 'active', ['active', 'live', 'target_hit', 'stopped_out', 'invalidated', 'closed', 'expired', 'cancelled'], true) ? strtolower((string)$b['trade_status']) : 'active';
+        $isPinned = !empty($b['is_pinned']) ? 1 : 0;
+
+        $extTargets = [
+            'telegram' => !empty($b['publish_to_telegram']),
+            'whatsapp' => !empty($b['publish_to_whatsapp']),
+            'whatsapp_recipient' => Security::sanitizeText($b['whatsapp_recipient'] ?? '', 32),
+        ];
+
         $uuid = Security::uuidv4();
+        $pubAt = $status === 'approved' ? gmdate('Y-m-d H:i:s') : null;
         $id = Database::insert(
-            'INSERT INTO trading_signals (uuid, source, source_channel, content_hash, market_code, instrument, timeframe, direction, entry_price, stop_loss, take_profit_1, take_profit_2, take_profit_3, risk_note, raw_message, formatted_message, status, trade_status, created_by, published_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+            'INSERT INTO trading_signals (
+                uuid, source, source_channel, content_hash, market_code, instrument, timeframe,
+                direction, signal_classification, entry_price, entry_zone, entry_type,
+                stop_loss, take_profit_1, take_profit_2, take_profit_3, risk_note,
+                raw_message, formatted_message, chart_image_path, chart_image_mime,
+                status, is_pinned, trade_status, external_publish_targets_json,
+                created_by, published_at
+            ) VALUES (?, "manual", "HARSHVIK Admin Desk", ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
             [
                 $uuid,
-                ($b['source'] ?? 'manual') === 'telegram' ? 'telegram' : 'manual',
-                Security::sanitizeText($b['source_channel'] ?? 'Admin Desk', 120),
                 $contentHash,
                 $parsed['market_code'],
                 $parsed['instrument'],
                 $parsed['timeframe'],
                 $parsed['direction'],
+                $parsed['direction'],
                 $parsed['entry_price'] ?: null,
+                $parsed['entry_zone'] ?: null,
+                ($parsed['entry_zone'] !== '' && $parsed['entry_price'] === '') ? 'zone' : 'price',
                 $parsed['stop_loss'] ?: null,
                 $parsed['take_profit_1'] ?: null,
                 $parsed['take_profit_2'] ?: null,
@@ -763,58 +826,170 @@ function handle_admin_routes(string $method, string $route): bool
                 $parsed['risk_note'] ?: null,
                 $rawMsg !== '' ? $rawMsg : null,
                 $parsed['formatted_message'] ?: null,
+                $chartImgPath,
+                $chartImgMime,
                 $status,
+                $isPinned,
                 $tradeStatus,
+                json_encode($extTargets),
                 (int)$admin['id'],
-                $status === 'approved' ? date('Y-m-d H:i:s') : null,
+                $pubAt,
             ]
         );
-        AuditLogger::log((int)$admin['id'], $admin['role_slug'], 'admin_signal_created', 'signal', $uuid, ['instrument' => $parsed['instrument'], 'status' => $status]);
-        Response::success(['id' => $id, 'uuid' => $uuid], 'Trading signal saved.', 201);
+
+        $createdRow = Database::fetchOne('SELECT * FROM trading_signals WHERE id = ? LIMIT 1', [$id]);
+        $extResults = [];
+        if ($status === 'approved' && ($extTargets['telegram'] || $extTargets['whatsapp']) && !empty($b['confirm_external_publish'])) {
+            $extResults = LiveMessagingService::broadcastAdminSignal($createdRow ?: [], $extTargets);
+            Database::execute('UPDATE trading_signals SET external_publish_results_json = ? WHERE id = ?', [json_encode($extResults), $id]);
+        }
+
+        Database::insert(
+            'INSERT INTO admin_signal_audit_logs (signal_uuid, admin_user_id, action, previous_snapshot_json, new_snapshot_json, note)
+             VALUES (?, ?, "created", NULL, ?, ?)',
+            [$uuid, (int)$admin['id'], json_encode($createdRow, JSON_UNESCAPED_UNICODE), 'Admin published ' . $parsed['instrument'] . ' ' . $parsed['direction']]
+        );
+        AuditLogger::log((int)$admin['id'], $admin['role_slug'], 'admin_signal_created', 'signal', $uuid, ['instrument' => $parsed['instrument'], 'status' => $status, 'is_pinned' => $isPinned]);
+        Response::success([
+            'id' => $id,
+            'uuid' => $uuid,
+            'signal' => SignalEngineService::formatSignalRow($createdRow ?: []),
+            'external_broadcast' => $extResults,
+        ], 'Admin trading signal saved.', 201);
     }
 
-    if (preg_match('#^admin/signals/([a-f0-9\-]{36})$#i', $route, $m) && ($method === 'PATCH' || $method === 'PUT')) {
+    if (preg_match('#^admin/signals/([a-f0-9\-]{36})$#i', $route, $m) && in_array($method, ['PATCH', 'PUT', 'POST'], true)) {
         SchemaHelper::ensureSignalsSchema();
         $sig = Database::fetchOne('SELECT * FROM trading_signals WHERE uuid = ? LIMIT 1', [$m[1]]);
         if ($sig === null) {
             Response::error('Signal not found.', 404);
         }
-        $b = Security::readJsonBody();
+        $isMultipart = isset($_FILES['chart_image']) || str_contains(strtolower((string)($_SERVER['CONTENT_TYPE'] ?? '')), 'multipart/form-data');
+        $b = $isMultipart ? $_POST : Security::readJsonBody();
+
         $status = in_array($b['status'] ?? $sig['status'], ['pending', 'approved', 'rejected'], true) ? ($b['status'] ?? $sig['status']) : $sig['status'];
-        $tradeStatus = in_array($b['trade_status'] ?? $sig['trade_status'], ['active', 'target_hit', 'stopped_out', 'closed', 'cancelled'], true) ? ($b['trade_status'] ?? $sig['trade_status']) : $sig['trade_status'];
-        $publishedAt = ($status === 'approved' && empty($sig['published_at'])) ? date('Y-m-d H:i:s') : $sig['published_at'];
+        $tradeStatus = in_array($b['trade_status'] ?? $sig['trade_status'], ['active', 'live', 'target_hit', 'stopped_out', 'invalidated', 'closed', 'expired', 'cancelled'], true)
+            ? strtolower((string)($b['trade_status'] ?? $sig['trade_status']))
+            : $sig['trade_status'];
+        $isPinned = array_key_exists('is_pinned', $b) ? (!empty($b['is_pinned']) ? 1 : 0) : (int)($sig['is_pinned'] ?? 0);
+        $publishedAt = ($status === 'approved' && empty($sig['published_at'])) ? gmdate('Y-m-d H:i:s') : $sig['published_at'];
+        $dir = strtoupper(Security::sanitizeText($b['direction'] ?? $sig['direction'], 16));
+
+        $chartImgPath = $sig['chart_image_path'] ?? null;
+        $chartImgMime = $sig['chart_image_mime'] ?? null;
+        if (isset($_FILES['chart_image']) && ($_FILES['chart_image']['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE) {
+            $storedMedia = LiveMessagingService::storeUploadedSignalImage($_FILES['chart_image']);
+            $chartImgPath = $storedMedia['rel_path'];
+            $chartImgMime = $storedMedia['mime'];
+        }
 
         Database::execute(
             'UPDATE trading_signals
-             SET market_code = ?, instrument = ?, timeframe = ?, direction = ?, entry_price = ?, stop_loss = ?, take_profit_1 = ?, take_profit_2 = ?, take_profit_3 = ?, risk_note = ?, formatted_message = ?, status = ?, trade_status = ?, published_at = ?
+             SET market_code = ?, instrument = ?, timeframe = ?, direction = ?, signal_classification = ?, entry_price = ?, entry_zone = ?, stop_loss = ?, take_profit_1 = ?, take_profit_2 = ?, take_profit_3 = ?, risk_note = ?, formatted_message = ?, chart_image_path = ?, chart_image_mime = ?, status = ?, is_pinned = ?, trade_status = ?, published_at = ?
              WHERE uuid = ?',
             [
                 Security::sanitizeText($b['market_code'] ?? $sig['market_code'], 32),
-                Security::sanitizeText($b['instrument'] ?? $sig['instrument'], 64),
-                Security::sanitizeText($b['timeframe'] ?? $sig['timeframe'], 16),
-                strtoupper(Security::sanitizeText($b['direction'] ?? $sig['direction'], 16)),
-                Security::sanitizeText($b['entry_price'] ?? ($sig['entry_price'] ?? ''), 64) ?: null,
-                Security::sanitizeText($b['stop_loss'] ?? ($sig['stop_loss'] ?? ''), 64) ?: null,
-                Security::sanitizeText($b['take_profit_1'] ?? ($sig['take_profit_1'] ?? ''), 64) ?: null,
-                Security::sanitizeText($b['take_profit_2'] ?? ($sig['take_profit_2'] ?? ''), 64) ?: null,
-                Security::sanitizeText($b['take_profit_3'] ?? ($sig['take_profit_3'] ?? ''), 64) ?: null,
-                Security::sanitizeText($b['risk_note'] ?? ($sig['risk_note'] ?? ''), 400) ?: null,
-                Security::sanitizeText($b['formatted_message'] ?? ($sig['formatted_message'] ?? ''), 2000) ?: null,
+                strtoupper(Security::sanitizeText($b['instrument'] ?? $sig['instrument'], 64)),
+                strtoupper(Security::sanitizeText($b['timeframe'] ?? $sig['timeframe'], 16)),
+                $dir,
+                $dir,
+                array_key_exists('entry_price', $b) ? (Security::sanitizeText($b['entry_price'], 64) ?: null) : $sig['entry_price'],
+                array_key_exists('entry_zone', $b) ? (Security::sanitizeText($b['entry_zone'], 120) ?: null) : ($sig['entry_zone'] ?? null),
+                array_key_exists('stop_loss', $b) ? (Security::sanitizeText($b['stop_loss'], 64) ?: null) : $sig['stop_loss'],
+                array_key_exists('take_profit_1', $b) ? (Security::sanitizeText($b['take_profit_1'], 64) ?: null) : $sig['take_profit_1'],
+                array_key_exists('take_profit_2', $b) ? (Security::sanitizeText($b['take_profit_2'], 64) ?: null) : $sig['take_profit_2'],
+                array_key_exists('take_profit_3', $b) ? (Security::sanitizeText($b['take_profit_3'], 64) ?: null) : $sig['take_profit_3'],
+                array_key_exists('risk_note', $b) ? (Security::sanitizeText($b['risk_note'], 400) ?: null) : $sig['risk_note'],
+                array_key_exists('formatted_message', $b) ? (Security::sanitizeText($b['formatted_message'], 2000) ?: null) : $sig['formatted_message'],
+                $chartImgPath,
+                $chartImgMime,
                 $status,
+                $isPinned,
                 $tradeStatus,
                 $publishedAt,
                 $m[1],
             ]
         );
-        AuditLogger::log((int)$admin['id'], $admin['role_slug'], 'admin_signal_updated', 'signal', $m[1], ['status' => $status, 'trade_status' => $tradeStatus]);
-        Response::success(null, 'Signal updated.');
+
+        $updated = Database::fetchOne('SELECT * FROM trading_signals WHERE uuid = ? LIMIT 1', [$m[1]]);
+        $actionLabel = 'edited';
+        if ($tradeStatus !== $sig['trade_status']) {
+            $actionLabel = match ($tradeStatus) {
+                'closed', 'target_hit' => 'closed',
+                'stopped_out', 'invalidated' => 'invalidated',
+                'expired', 'cancelled' => 'expired',
+                default => 'edited',
+            };
+        } elseif ($isPinned !== (int)($sig['is_pinned'] ?? 0)) {
+            $actionLabel = $isPinned ? 'pinned' : 'unpinned';
+        }
+        Database::insert(
+            'INSERT INTO admin_signal_audit_logs (signal_uuid, admin_user_id, action, previous_snapshot_json, new_snapshot_json, note)
+             VALUES (?, ?, ?, ?, ?, ?)',
+            [$m[1], (int)$admin['id'], $actionLabel, json_encode($sig, JSON_UNESCAPED_UNICODE), json_encode($updated, JSON_UNESCAPED_UNICODE), Security::sanitizeText($b['audit_note'] ?? "Admin updated signal ({$actionLabel})", 255)]
+        );
+        AuditLogger::log((int)$admin['id'], $admin['role_slug'], 'admin_signal_updated', 'signal', $m[1], ['status' => $status, 'trade_status' => $tradeStatus, 'is_pinned' => $isPinned]);
+        Response::success(SignalEngineService::formatSignalRow($updated ?: []), 'Signal updated.');
     }
 
     if (preg_match('#^admin/signals/([a-f0-9\-]{36})$#i', $route, $m) && $method === 'DELETE') {
         SchemaHelper::ensureSignalsSchema();
+        $sig = Database::fetchOne('SELECT * FROM trading_signals WHERE uuid = ? LIMIT 1', [$m[1]]);
+        if ($sig !== null) {
+            Database::insert(
+                'INSERT INTO admin_signal_audit_logs (signal_uuid, admin_user_id, action, previous_snapshot_json, new_snapshot_json, note)
+                 VALUES (?, ?, "deleted", ?, NULL, ?)',
+                [$m[1], (int)$admin['id'], json_encode($sig, JSON_UNESCAPED_UNICODE), 'Admin deleted signal ' . $sig['instrument']]
+            );
+        }
         Database::execute('DELETE FROM trading_signals WHERE uuid = ?', [$m[1]]);
         AuditLogger::log((int)$admin['id'], $admin['role_slug'], 'admin_signal_deleted', 'signal', $m[1]);
         Response::success(null, 'Signal deleted.');
+    }
+
+    if ($route === 'admin/signals/sources' && $method === 'POST') {
+        SchemaHelper::ensureSignalsSchema();
+        $b = Security::readJsonBody();
+        $provider = (string)($b['provider'] ?? '');
+        if (!in_array($provider, ['telegram_channel', 'telegram_bot', 'whatsapp'], true)) {
+            Response::error('Invalid source provider.', 422);
+        }
+        $sourceName = Security::sanitizeText($b['source_name'] ?? '', 120);
+        $extId = Security::sanitizeText($b['external_source_id'] ?? '', 128);
+        if ($sourceName === '' || $extId === '') {
+            Response::error('Source label and external ID are required.', 422);
+        }
+        $isEnabled = isset($b['is_enabled']) ? (!empty($b['is_enabled']) ? 1 : 0) : 1;
+        Database::execute(
+            'INSERT INTO signal_sources (uuid, provider, source_name, external_source_id, is_enabled)
+             VALUES (?, ?, ?, ?, ?)
+             ON DUPLICATE KEY UPDATE source_name = VALUES(source_name), is_enabled = VALUES(is_enabled)',
+            [Security::uuidv4(), $provider, $sourceName, $extId, $isEnabled]
+        );
+        AuditLogger::log((int)$admin['id'], $admin['role_slug'], 'admin_signal_source_saved', 'signal_source', $provider, ['source_name' => $sourceName]);
+        Response::success(null, 'Authorized source saved.');
+    }
+
+    if (preg_match('#^admin/signals/sources/([a-f0-9\-]{36})$#i', $route, $m) && $method === 'PATCH') {
+        SchemaHelper::ensureSignalsSchema();
+        $b = Security::readJsonBody();
+        $isEnabled = !empty($b['is_enabled']) ? 1 : 0;
+        Database::execute('UPDATE signal_sources SET is_enabled = ? WHERE uuid = ?', [$isEnabled, $m[1]]);
+        Response::success(null, 'Source status updated.');
+    }
+
+    if (preg_match('#^admin/signals/sources/([a-f0-9\-]{36})$#i', $route, $m) && $method === 'DELETE') {
+        SchemaHelper::ensureSignalsSchema();
+        Database::execute('DELETE FROM signal_sources WHERE uuid = ?', [$m[1]]);
+        Response::success(null, 'Source removed.');
+    }
+
+    if ($route === 'admin/signals/sync-telegram' && $method === 'POST') {
+        $sync = LiveMessagingService::syncTelegramUpdates();
+        if (empty($sync['ok'])) {
+            Response::error((string)($sync['message'] ?? 'Telegram sync failed.'), 502, 'TELEGRAM_SYNC_FAILED');
+        }
+        Response::success($sync, 'Telegram updates checked.');
     }
 
     if ($route === 'admin/signals/telegram-settings' && $method === 'POST') {
@@ -831,7 +1006,7 @@ function handle_admin_routes(string $method, string $route): bool
             );
         }
         AuditLogger::log((int)$admin['id'], $admin['role_slug'], 'admin_telegram_settings_updated', 'settings', 'signals');
-        Response::success(null, 'Telegram channel settings saved.');
+        Response::success(null, 'Telegram channel preferences saved.');
     }
 
     // --- Chart Intelligence Monitoring ---
@@ -869,6 +1044,8 @@ function handle_admin_routes(string $method, string $route): bool
              FROM api_usage_logs WHERE status = 'error' ORDER BY id DESC LIMIT 40"
         );
         $providerMode = MarketDataService::getActiveProviderMode();
+        $tgSt = LiveMessagingService::getTelegramConnectionStatus();
+        $waSt = LiveMessagingService::getWhatsAppConnectionStatus();
         $signalStats = [
             'total_signals' => (int)(Database::fetchOne('SELECT COUNT(*) AS c FROM trading_signals')['c'] ?? 0),
             'live_engine_signals' => (int)(Database::fetchOne("SELECT COUNT(*) AS c FROM trading_signals WHERE source = 'market_engine'")['c'] ?? 0),
@@ -885,7 +1062,8 @@ function handle_admin_routes(string $method, string $route): bool
                 ['name' => 'MessageCentral VerifyNow (SMS OTP)', 'configured' => ($sms['mc_customer_id'] ?? '') !== '', 'mode' => ($sms['mc_customer_id'] ?? '') !== '' ? 'Configured' : 'Missing Key'],
                 ['name' => 'Google OAuth 2.0', 'configured' => ($google['client_id'] ?? '') !== '' && ($google['client_secret'] ?? '') !== '', 'mode' => ($google['client_id'] ?? '') !== '' ? 'Configured' : 'Not Configured'],
                 ['name' => 'Razorpay Backend Gateway', 'configured' => ($rzp['key_id'] ?? '') !== '', 'mode' => ($rzp['key_id'] ?? '') !== '' ? 'Preserved (Hidden from Free UI)' : 'Preserved (Unconfigured)'],
-                ['name' => 'Telegram Signal Bot', 'configured' => trim((string)hv_env('TELEGRAM_BOT_TOKEN', '')) !== '', 'mode' => trim((string)hv_env('TELEGRAM_BOT_TOKEN', '')) !== '' ? 'Token Present' : 'Awaiting Bot Token'],
+                ['name' => 'Telegram Bot & Channel Ingestion', 'configured' => $tgSt['status'] === 'ACTIVE_VERIFIED', 'mode' => $tgSt['status'] . ' (' . $tgSt['messages_received'] . ' msgs)'],
+                ['name' => 'WhatsApp Business Cloud Webhook', 'configured' => $waSt['status'] === 'ACTIVE_VERIFIED', 'mode' => $waSt['status'] . ' (' . $waSt['messages_received'] . ' msgs)'],
             ],
             'error_logs' => $recentErrors,
         ]);

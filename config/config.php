@@ -224,6 +224,18 @@ if (!function_exists('hv_config')) {
                 'finnhub_key' => hv_env('FINNHUB_API_KEY', ''),
                 'trading_economics_key' => hv_env('TRADING_ECONOMICS_KEY', ''),
             ],
+            'telegram' => [
+                'bot_token' => hv_env('TELEGRAM_BOT_TOKEN', ''),
+                'webhook_secret' => hv_env('TELEGRAM_WEBHOOK_SECRET', ''),
+                'allowed_chat_ids' => hv_env('TELEGRAM_ALLOWED_CHAT_IDS', ''),
+            ],
+            'whatsapp' => [
+                'api_token' => hv_env('WHATSAPP_API_TOKEN', ''),
+                'phone_number_id' => hv_env('WHATSAPP_PHONE_NUMBER_ID', ''),
+                'verify_token' => hv_env('WHATSAPP_VERIFY_TOKEN', ''),
+                'app_secret' => hv_env('WHATSAPP_APP_SECRET', ''),
+                'graph_version' => hv_env('WHATSAPP_GRAPH_VERSION', 'v21.0'),
+            ],
         ];
 
         return $cached;

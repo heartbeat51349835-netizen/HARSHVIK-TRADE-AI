@@ -1012,123 +1012,378 @@ const HVAdmin = {
 
   async renderSignalsAdmin() {
     const main = document.getElementById('adm-main');
-    main.innerHTML = '<div class="hv-card"><div class="hv-micro-label">Loading Signal Management...</div></div>';
+    main.innerHTML = '<div class="hv-card"><div class="hv-micro-label">Loading Signals Command Center...</div></div>';
     const res = await HVApi.get('admin/signals');
-    const signals = res.data.signals || [];
-    const tg = res.data.telegram_config || {};
+    const d = res.data || {};
+    const adminSignals = d.admin_signals || [];
+    const aiSignals = d.ai_signals || [];
+    const liveMsgs = d.live_messages || [];
+    const auditLogs = d.audit_logs || [];
+    const intErrors = d.integration_errors || [];
+    const tg = d.telegram_status || {};
+    const wa = d.whatsapp_status || {};
+    const webhooks = d.webhook_urls || {};
+    const allSources = [...(tg.sources || []), ...(wa.sources || [])];
+
+    const badgeForStatus = (st) => {
+      if (st === 'ACTIVE_VERIFIED') return 'hv-badge-bullish';
+      if (st === 'AWAITING_TEST_MESSAGE') return 'hv-badge-warning';
+      return 'hv-badge-bearish';
+    };
 
     main.innerHTML = `
       <div class="hv-flex-between" style="margin-bottom:16px; flex-wrap:wrap; gap:10px;">
         <div>
-          <h1 style="margin:0 0 4px; font-size:24px;">Trading Signals &amp; Telegram Moderation</h1>
-          <div style="font-size:12.5px; color:var(--text-muted);">Publish structured trade signals manually or paste raw setups for AI formatting (preserves exact Entry, SL &amp; TP numbers).</div>
+          <h1 style="margin:0 0 4px; font-size:24px;">Trading Signals Command Center</h1>
+          <div style="font-size:12.5px; color:var(--text-muted);">Manage all 3 signal modules independently: Live Message Feed (Telegram + WhatsApp), Admin Signal Composer, and AI Market Signals.</div>
         </div>
-        <span class="hv-badge ${tg.bot_configured ? 'hv-badge-bullish' : 'hv-badge-warning'}">Telegram Bot: ${tg.bot_configured ? 'TOKEN CONFIGURED' : 'NOT CONFIGURED'}</span>
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+          <span class="hv-badge ${badgeForStatus(tg.status)}">Telegram: ${HVApi.escapeHtml(tg.status || 'NOT_CONFIGURED')} (${tg.messages_received || 0})</span>
+          <span class="hv-badge ${badgeForStatus(wa.status)}">WhatsApp: ${HVApi.escapeHtml(wa.status || 'NOT_CONFIGURED')} (${wa.messages_received || 0})</span>
+          <span class="hv-badge hv-badge-info">AI Feed: ${HVApi.escapeHtml(String(d.market_data_mode || 'auto').toUpperCase())}</span>
+        </div>
       </div>
 
+      <!-- 1. Admin Signal Composer (Mandatory Feature) -->
+      <div class="hv-card" style="margin-bottom:18px;">
+        <div class="hv-flex-between" style="margin-bottom:12px; flex-wrap:wrap; gap:8px;">
+          <div>
+            <h2 style="margin:0 0 2px; font-size:18px;">Admin Signal Composer</h2>
+            <div style="font-size:12px; color:var(--text-muted);">Publish directly to Admin Signals tab with optional chart screenshot, preview, pin, and strictly opt-in external broadcast.</div>
+          </div>
+          <span class="hv-badge hv-badge-warning">ADMIN ORIGIN</span>
+        </div>
+        <form id="adm-sig-form" style="display:flex; flex-direction:column; gap:12px;">
+          <div class="hv-grid-4" style="gap:10px;">
+            <div class="hv-field">
+              <label class="hv-micro-label" for="as-mkt">Market</label>
+              <select id="as-mkt" class="hv-select"><option>FOREX</option><option>COMMODITIES</option><option>CRYPTO</option><option>INDIAN</option><option>US_EQUITIES</option></select>
+            </div>
+            <div class="hv-field">
+              <label class="hv-micro-label" for="as-inst">Instrument</label>
+              <input id="as-inst" class="hv-input" placeholder="e.g. XAUUSD, BTCUSD, EURUSD" required />
+            </div>
+            <div class="hv-field">
+              <label class="hv-micro-label" for="as-dir">Direction</label>
+              <select id="as-dir" class="hv-select"><option value="BUY">BUY</option><option value="SELL">SELL</option></select>
+            </div>
+            <div class="hv-field">
+              <label class="hv-micro-label" for="as-tf">Timeframe</label>
+              <select id="as-tf" class="hv-select"><option>5M</option><option>15M</option><option>30M</option><option value="1H" selected>1H</option><option>4H</option><option>D1</option><option>W1</option><option>MN</option></select>
+            </div>
+          </div>
+
+          <div class="hv-grid-4" style="gap:10px;">
+            <div class="hv-field"><label class="hv-micro-label" for="as-entry">Entry Price (Exact)</label><input id="as-entry" class="hv-input" placeholder="e.g. 3715.40" /></div>
+            <div class="hv-field"><label class="hv-micro-label" for="as-zone">or Entry Zone</label><input id="as-zone" class="hv-input" placeholder="e.g. 3712.00 - 3716.00" /></div>
+            <div class="hv-field"><label class="hv-micro-label" for="as-sl">Stop Loss</label><input id="as-sl" class="hv-input" placeholder="e.g. 3702.00" /></div>
+            <div class="hv-field"><label class="hv-micro-label" for="as-tp1">Take Profit 1</label><input id="as-tp1" class="hv-input" placeholder="e.g. 3738.00" /></div>
+          </div>
+
+          <div class="hv-grid-3" style="gap:10px;">
+            <div class="hv-field"><label class="hv-micro-label" for="as-tp2">Take Profit 2 (Optional)</label><input id="as-tp2" class="hv-input" placeholder="Optional TP2" /></div>
+            <div class="hv-field"><label class="hv-micro-label" for="as-tp3">Take Profit 3 (Optional)</label><input id="as-tp3" class="hv-input" placeholder="Optional TP3" /></div>
+            <div class="hv-field"><label class="hv-micro-label" for="as-note">Risk / Invalidation Note</label><input id="as-note" class="hv-input" placeholder="e.g. Invalidated below H1 swing low" /></div>
+          </div>
+
+          <div class="hv-grid-2" style="gap:12px;">
+            <div class="hv-field">
+              <label class="hv-micro-label" for="as-analysis">Signal Explanation &amp; Technical Analysis</label>
+              <textarea id="as-analysis" class="hv-textarea" style="min-height:92px;" placeholder="Explain structure, liquidity sweep, BOS, or setup criteria..."></textarea>
+            </div>
+            <div class="hv-field">
+              <label class="hv-micro-label" for="as-chart">Optional Chart Screenshot (PNG, JPG, WEBP)</label>
+              <input id="as-chart" type="file" accept="image/png,image/jpeg,image/webp" class="hv-input" />
+              <div id="as-chart-prev" style="font-size:11.5px; color:var(--text-muted); margin-top:4px;">Attached screenshot displays cleanly inside Admin Signals cards.</div>
+            </div>
+          </div>
+
+          <div class="hv-grid-3" style="gap:10px; align-items:center;">
+            <div class="hv-field">
+              <label class="hv-micro-label" for="as-status">Publish Visibility</label>
+              <select id="as-status" class="hv-select"><option value="approved">Publish Live Now</option><option value="pending">Save Draft (Hidden)</option></select>
+            </div>
+            <div class="hv-field">
+              <label class="hv-micro-label" for="as-life">Signal State</label>
+              <select id="as-life" class="hv-select"><option value="active">LIVE</option><option value="closed">CLOSED</option><option value="stopped_out">INVALIDATED</option><option value="expired">EXPIRED</option></select>
+            </div>
+            <label style="display:flex; gap:8px; align-items:center; font-size:13px; padding-top:16px;">
+              <input type="checkbox" id="as-pinned" /> Pin signal at top of Admin Signals
+            </label>
+          </div>
+
+          <!-- Optional External Publishing Architecture (Default Off, Explicit Opt-In) -->
+          <div style="padding:10px 12px; background:var(--bg-canvas); border:1px solid var(--border-subtle); border-radius:8px;">
+            <div class="hv-micro-label" style="margin-bottom:6px;">Optional External Publishing (Disabled Unless Explicitly Checked)</div>
+            <div style="display:flex; gap:14px; flex-wrap:wrap; align-items:center; font-size:12.5px;">
+              <label><input type="checkbox" id="as-ext-tg" /> Also send to authorized Telegram Channel</label>
+              <label><input type="checkbox" id="as-ext-wa" /> Also send via WhatsApp Cloud API</label>
+              <input id="as-ext-wa-to" class="hv-input" style="max-width:220px; padding:4px 8px; font-size:12px;" placeholder="WhatsApp recipient e.g. 9198..." />
+            </div>
+          </div>
+
+          <div id="as-preview-box" style="display:none; padding:12px; border:1px solid var(--accent-border); border-radius:8px; background:var(--bg-canvas);"></div>
+
+          <div style="display:flex; gap:10px; flex-wrap:wrap; justify-content:flex-end;">
+            <button type="button" id="as-preview-btn" class="btn btn-secondary">Preview Before Publishing</button>
+            <button type="submit" id="as-publish-btn" class="btn btn-primary">Publish Admin Signal</button>
+          </div>
+        </form>
+      </div>
+
+      <!-- 2. Telegram & WhatsApp Authorized Sources + Connection Controls -->
       <div class="hv-grid-2" style="gap:16px; margin-bottom:18px; align-items:start;">
         <div class="hv-card">
-          <h3 style="margin:0 0 12px;">Create / AI-Format Trading Signal</h3>
-          <form id="adm-sig-form" style="display:flex; flex-direction:column; gap:10px;">
-            <div class="hv-grid-3" style="gap:8px;">
-              <select id="as-mkt" class="hv-select"><option>FOREX</option><option>COMMODITIES</option><option>INDIAN</option><option>CRYPTO</option><option>US_EQUITIES</option></select>
-              <input id="as-inst" class="hv-input" placeholder="Instrument (e.g. XAUUSD)" required />
-              <select id="as-dir" class="hv-select"><option>BUY</option><option>SELL</option></select>
-            </div>
-            <div class="hv-grid-4" style="gap:8px;">
-              <input id="as-tf" class="hv-input" value="1H" placeholder="TF" />
-              <input id="as-entry" class="hv-input" placeholder="Entry (exact)" />
-              <input id="as-sl" class="hv-input" placeholder="Stop Loss" />
-              <input id="as-tp1" class="hv-input" placeholder="Take Profit 1" />
-            </div>
-            <div class="hv-grid-2" style="gap:8px;">
-              <input id="as-tp2" class="hv-input" placeholder="Take Profit 2 (optional)" />
-              <input id="as-note" class="hv-input" placeholder="Risk / Invalidation note" />
-            </div>
-            <textarea id="as-raw" class="hv-textarea" placeholder="Optional raw signal text (paste message here and tick AI-Format to clean readability while preserving exact levels)..."></textarea>
-            <div class="hv-flex-between" style="flex-wrap:wrap; gap:8px;">
-              <label style="font-size:12.5px;"><input type="checkbox" id="as-ai" /> Clean formatting via AI (preserves numbers)</label>
-              <select id="as-status" class="hv-select" style="width:150px;"><option value="approved">Approve &amp; Publish</option><option value="pending">Save Pending Review</option></select>
-            </div>
-            <button type="submit" class="btn btn-primary">Save Trading Signal</button>
-          </form>
+          <div class="hv-flex-between" style="margin-bottom:10px;">
+            <h3 style="margin:0;">Telegram &amp; WhatsApp Webhook Health</h3>
+            <button type="button" id="adm-tg-sync-btn" class="btn btn-secondary btn-sm">Sync Telegram Updates</button>
+          </div>
+          <div style="display:flex; flex-direction:column; gap:8px; font-size:12.5px; color:var(--text-secondary);">
+            <div><strong>Telegram Bot Status:</strong> ${HVApi.escapeHtml(tg.status)} ${tg.bot_info?.username ? '(' + HVApi.escapeHtml(tg.bot_info.username) + ')' : ''} &bull; Received: ${tg.messages_received || 0}</div>
+            ${tg.api_error ? `<div style="color:var(--bearish);">Telegram API: ${HVApi.escapeHtml(tg.api_error)}</div>` : ''}
+            <div><strong>Telegram Webhook URL:</strong> <code>${HVApi.escapeHtml(webhooks.telegram || '')}</code></div>
+            <div><strong>WhatsApp Cloud Status:</strong> ${HVApi.escapeHtml(wa.status)} &bull; Received: ${wa.messages_received || 0}</div>
+            <div><strong>WhatsApp Webhook URL:</strong> <code>${HVApi.escapeHtml(webhooks.whatsapp || '')}</code></div>
+            <div style="font-size:11.5px; color:var(--text-muted);">API tokens and webhook secrets live strictly inside server <code>.env</code> and are never exposed here.</div>
+          </div>
         </div>
 
         <div class="hv-card">
-          <h3 style="margin:0 0 12px;">Telegram Channel Configuration</h3>
-          <p style="font-size:12.5px; color:var(--text-secondary); margin:0 0 12px;">
-            Live ingestion uses an authorized <code>TELEGRAM_BOT_TOKEN</code> configured in Hostinger <code>.env</code> and imports only new messages after activation.
-          </p>
-          <form id="adm-tg-form" style="display:flex; flex-direction:column; gap:10px;">
-            <div class="hv-field"><label class="hv-micro-label">Authorized Channel ID / @username</label><input id="tg-ch" class="hv-input" value="${HVApi.escapeHtml(tg.channel_id || '')}" placeholder="@your_signal_channel or -100..." /></div>
-            <label style="font-size:12.5px;"><input type="checkbox" id="tg-auto" ${tg.auto_publish ? 'checked' : ''} /> Auto-publish approved channel messages immediately</label>
-            <button type="submit" class="btn btn-secondary">Save Telegram Preferences</button>
+          <h3 style="margin:0 0 10px;">Authorized Live Feed Sources (${allSources.length})</h3>
+          <form id="adm-src-form" class="hv-grid-3" style="gap:8px; margin-bottom:10px;">
+            <select id="src-provider" class="hv-select">
+              <option value="telegram_channel">Telegram Channel / Group</option>
+              <option value="telegram_bot">Telegram Bot</option>
+              <option value="whatsapp">WhatsApp Cloud API</option>
+            </select>
+            <input id="src-name" class="hv-input" placeholder="Display Name" required />
+            <input id="src-ext-id" class="hv-input" placeholder="Chat ID (-100...) / Phone ID" required />
+            <button type="submit" class="btn btn-primary btn-sm" style="grid-column:1/-1;">Add / Update Authorized Source</button>
           </form>
-        </div>
-      </div>
-
-      <div class="hv-card" style="margin-bottom:18px;">
-        <div class="hv-flex-between" style="flex-wrap:wrap; gap:10px;">
-          <div>
-            <h3 style="margin:0 0 4px;">Live Quant Signal Generator (Real Market Data)</h3>
-            <div style="font-size:12.5px; color:var(--text-muted);">Generate verified BUY / SELL / WAIT technical signals from live OHLCV candles.</div>
+          <div style="display:flex; flex-direction:column; gap:6px; max-height:170px; overflow-y:auto;">
+            ${allSources.map(src => `
+              <div class="hv-flex-between" style="padding:6px 8px; background:var(--bg-canvas); border:1px solid var(--border-subtle); border-radius:6px; font-size:12px;">
+                <div>
+                  <strong>${HVApi.escapeHtml(src.source_name)}</strong>
+                  <span class="hv-badge" style="margin-left:4px;">${HVApi.escapeHtml(src.provider)}</span>
+                  <span style="color:var(--text-muted); margin-left:4px;">${HVApi.escapeHtml(src.external_source_id)}</span>
+                </div>
+                <div style="display:flex; gap:6px;">
+                  <button type="button" class="btn btn-secondary btn-sm" onclick="HVApi.patch('admin/signals/sources/${src.uuid}', { is_enabled: ${src.is_enabled ? 'false' : 'true'} }).then(()=>HVAdmin.renderSignalsAdmin())">${src.is_enabled ? 'Disable' : 'Enable'}</button>
+                  <button type="button" class="btn btn-danger btn-sm" onclick="HVApi.del('admin/signals/sources/${src.uuid}').then(()=>HVAdmin.renderSignalsAdmin())">Remove</button>
+                </div>
+              </div>
+            `).join('') || '<div style="font-size:12px; color:var(--text-muted);">No sources registered yet. Add your Telegram Channel/Group ID (-100...), Bot, or WhatsApp Phone Number ID above.</div>'}
           </div>
-          <form id="adm-gen-sig-form" style="display:flex; gap:8px; flex-wrap:wrap;">
-            <select id="adm-gen-inst" class="hv-select" style="width:140px;"><option>XAUUSD</option><option>BTCUSD</option><option>ETHUSD</option><option>EURUSD</option><option>GBPUSD</option><option>USDJPY</option><option>NIFTY 50</option><option>NAS100</option></select>
-            <select id="adm-gen-tf" class="hv-select" style="width:100px;"><option>15M</option><option selected>1H</option><option>4H</option><option>D1</option></select>
-            <button type="submit" id="adm-gen-btn" class="btn btn-primary btn-sm">Generate Live Signal</button>
-          </form>
         </div>
       </div>
 
-      <div class="hv-card">
-        <h3 style="margin:0 0 12px;">Signals Queue &amp; Archive (${signals.length})</h3>
+      <!-- 3. Published Admin Signals Management + Edit / Close / Invalidate / Audit -->
+      <div class="hv-card" style="margin-bottom:18px;">
+        <h3 style="margin:0 0 12px;">Published Admin Signals History (${adminSignals.length})</h3>
+        <div id="adm-sig-edit-wrap" style="display:none; margin-bottom:14px; padding:12px; border:1px solid var(--accent-border); border-radius:8px; background:var(--bg-canvas);"></div>
         <div class="hv-table-wrap">
           <table class="hv-table">
-            <thead><tr><th>Instrument &amp; Source</th><th>Signal / TF</th><th>Entry / SL / TP / R:R</th><th>Approval</th><th>Lifecycle Status</th><th>Actions</th></tr></thead>
+            <thead><tr><th>Instrument &amp; Pin</th><th>Dir / TF</th><th>Entry / SL / TP</th><th>Visibility</th><th>Lifecycle</th><th>Actions</th></tr></thead>
             <tbody>
-              ${signals.map(s => `
+              ${adminSignals.map(s => `
                 <tr>
-                  <td><strong>${HVApi.escapeHtml(s.instrument)}</strong><div style="font-size:11px; color:var(--text-muted);">${HVApi.escapeHtml(s.market_code)} &bull; ${HVApi.escapeHtml(s.data_source || s.source)}</div></td>
-                  <td><span class="hv-badge ${s.direction === 'BUY' || s.direction === 'LONG' ? 'hv-badge-bullish' : s.direction === 'SELL' || s.direction === 'SHORT' ? 'hv-badge-bearish' : 'hv-badge-warning'}">${HVApi.escapeHtml(s.signal_classification || s.direction)}</span> <span class="hv-badge">${HVApi.escapeHtml(s.timeframe)}</span></td>
-                  <td class="tabular-nums" style="font-size:12px;">E: ${HVApi.escapeHtml(s.entry_price || '—')} | SL: ${HVApi.escapeHtml(s.stop_loss || '—')} | TP: ${HVApi.escapeHtml(s.take_profit_1 || '—')} | R:R ${HVApi.escapeHtml(s.risk_reward_ratio || '—')}</td>
-                  <td><span class="hv-badge ${s.status === 'approved' ? 'hv-badge-bullish' : s.status === 'rejected' ? 'hv-badge-bearish' : 'hv-badge-warning'}">${HVApi.escapeHtml(s.status)}</span></td>
                   <td>
-                    <select class="hv-select" style="padding:4px 8px; font-size:12px;" onchange="HVApi.patch('admin/signals/${s.uuid}', { trade_status: this.value }).then(()=>HVApi.toast('Trade status updated','success'))">
-                      ${['active', 'target_hit', 'stopped_out', 'closed', 'expired', 'cancelled'].map(ts => `<option value="${ts}" ${s.trade_status === ts ? 'selected' : ''}>${ts}</option>`).join('')}
+                    <strong>${HVApi.escapeHtml(s.instrument)}</strong>
+                    ${s.is_pinned ? '<span class="hv-badge hv-badge-warning" style="margin-left:4px;">PINNED</span>' : ''}
+                    <div style="font-size:11px; color:var(--text-muted);">${HVApi.escapeHtml(s.market_code)} &bull; ${HVApi.escapeHtml(s.published_at || s.created_at)}</div>
+                  </td>
+                  <td><span class="hv-badge ${s.direction === 'BUY' ? 'hv-badge-bullish' : 'hv-badge-bearish'}">${HVApi.escapeHtml(s.direction)}</span> <span class="hv-badge">${HVApi.escapeHtml(s.timeframe)}</span></td>
+                  <td class="tabular-nums" style="font-size:12px;">E: ${HVApi.escapeHtml(s.entry_zone || s.entry_price || '—')} | SL: ${HVApi.escapeHtml(s.stop_loss || '—')} | TP: ${HVApi.escapeHtml(s.take_profit_1 || '—')}</td>
+                  <td><span class="hv-badge ${s.status === 'approved' ? 'hv-badge-bullish' : 'hv-badge-warning'}">${HVApi.escapeHtml(s.status)}</span></td>
+                  <td>
+                    <select class="hv-select" style="padding:4px 8px; font-size:12px;" onchange="HVApi.patch('admin/signals/${s.uuid}', { trade_status: this.value }).then(()=>{ HVApi.toast('Lifecycle updated','success'); HVAdmin.renderSignalsAdmin(); })">
+                      ${[['active', 'LIVE'], ['closed', 'CLOSED'], ['stopped_out', 'INVALIDATED'], ['expired', 'EXPIRED']].map(([val, lbl]) => `<option value="${val}" ${s.trade_status === val ? 'selected' : ''}>${lbl}</option>`).join('')}
                     </select>
                   </td>
-                  <td style="display:flex; gap:6px; flex-wrap:wrap;">
-                    ${s.status !== 'approved' ? `<button type="button" class="btn btn-secondary btn-sm" onclick="HVApi.patch('admin/signals/${s.uuid}', { status: 'approved' }).then(()=>HVAdmin.renderSignalsAdmin())">Approve</button>` : ''}
-                    ${s.status !== 'rejected' ? `<button type="button" class="btn btn-ghost btn-sm" onclick="HVApi.patch('admin/signals/${s.uuid}', { status: 'rejected' }).then(()=>HVAdmin.renderSignalsAdmin())">Reject</button>` : ''}
-                    <button type="button" class="btn btn-danger btn-sm" onclick="if(confirm('Delete signal?')) HVApi.del('admin/signals/${s.uuid}').then(()=>HVAdmin.renderSignalsAdmin())">Delete</button>
+                  <td style="display:flex; gap:5px; flex-wrap:wrap;">
+                    <button type="button" class="btn btn-secondary btn-sm adm-edit-sig-btn" data-sig="${HVApi.escapeHtml(JSON.stringify({ uuid: s.uuid, instrument: s.instrument, market_code: s.market_code, timeframe: s.timeframe, direction: s.direction, entry_price: s.entry_price || '', entry_zone: s.entry_zone || '', stop_loss: s.stop_loss || '', take_profit_1: s.take_profit_1 || '', formatted_message: s.formatted_message || '', risk_note: s.risk_note || '', is_pinned: !!s.is_pinned }))}">Edit</button>
+                    <button type="button" class="btn btn-ghost btn-sm" onclick="HVApi.patch('admin/signals/${s.uuid}', { is_pinned: ${s.is_pinned ? 'false' : 'true'} }).then(()=>HVAdmin.renderSignalsAdmin())">${s.is_pinned ? 'Unpin' : 'Pin'}</button>
+                    <button type="button" class="btn btn-danger btn-sm" onclick="if(confirm('Delete published signal?')) HVApi.del('admin/signals/${s.uuid}').then(()=>HVAdmin.renderSignalsAdmin())">Delete</button>
                   </td>
                 </tr>
-              `).join('') || '<tr><td colspan="6" style="color:var(--text-muted);">No signals created yet.</td></tr>'}
+              `).join('') || '<tr><td colspan="6" style="color:var(--text-muted);">No Admin-published signals yet. Use the Admin Signal Composer above to publish one.</td></tr>'}
             </tbody>
           </table>
         </div>
       </div>
+
+      <!-- 4. AI Market Signals Control & History + Live Feed / Audit Logs -->
+      <div class="hv-card" style="margin-bottom:18px;">
+        <div class="hv-flex-between" style="flex-wrap:wrap; gap:10px; margin-bottom:12px;">
+          <div>
+            <h3 style="margin:0 0 4px;">AI Market Signals History (${aiSignals.length})</h3>
+            <div style="font-size:12px; color:var(--text-muted);">Evaluated strictly from verified OHLCV data (separate from Admin Signals).</div>
+          </div>
+          <form id="adm-gen-sig-form" style="display:flex; gap:8px; flex-wrap:wrap;">
+            <select id="adm-gen-inst" class="hv-select" style="width:140px;"><option>XAUUSD</option><option>BTCUSD</option><option>ETHUSD</option><option>EURUSD</option><option>GBPUSD</option><option>USDJPY</option><option>NIFTY 50</option><option>NAS100</option></select>
+            <select id="adm-gen-tf" class="hv-select" style="width:100px;"><option>15M</option><option selected>1H</option><option>4H</option><option>D1</option></select>
+            <button type="submit" id="adm-gen-btn" class="btn btn-primary btn-sm">Generate AI Market Signal</button>
+          </form>
+        </div>
+        <div class="hv-table-wrap">
+          <table class="hv-table">
+            <thead><tr><th>Instrument &amp; Feed</th><th>Signal / TF</th><th>Entry / SL / TP / R:R</th><th>Lifecycle</th><th>Timestamp</th></tr></thead>
+            <tbody>
+              ${aiSignals.slice(0, 25).map(s => `
+                <tr>
+                  <td><strong>${HVApi.escapeHtml(s.instrument)}</strong><div style="font-size:11px; color:var(--text-muted);">${HVApi.escapeHtml(s.data_source || 'Market Engine')}</div></td>
+                  <td><span class="hv-badge ${s.signal_classification === 'BUY' ? 'hv-badge-bullish' : s.signal_classification === 'SELL' ? 'hv-badge-bearish' : 'hv-badge-warning'}">${HVApi.escapeHtml(s.signal_classification || s.direction)}</span> <span class="hv-badge">${HVApi.escapeHtml(s.timeframe)}</span></td>
+                  <td class="tabular-nums" style="font-size:12px;">${HVApi.escapeHtml(s.entry_zone || s.entry_price || '—')} | SL: ${HVApi.escapeHtml(s.stop_loss || '—')} | TP: ${HVApi.escapeHtml(s.take_profit_1 || '—')} | ${HVApi.escapeHtml(s.risk_reward_ratio || '—')}</td>
+                  <td><span class="hv-badge">${HVApi.escapeHtml(s.lifecycle_status || 'LIVE')}</span></td>
+                  <td class="tabular-nums" style="font-size:11.5px;">${HVApi.escapeHtml(s.data_timestamp || s.created_at)}</td>
+                </tr>
+              `).join('') || '<tr><td colspan="5" style="color:var(--text-muted);">No AI Market Signals generated yet.</td></tr>'}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="hv-grid-2" style="gap:16px;">
+        <div class="hv-card">
+          <h3 style="margin:0 0 10px;">Recent Live Messages (${liveMsgs.length})</h3>
+          <div style="max-height:220px; overflow-y:auto; display:flex; flex-direction:column; gap:6px; font-size:12px;">
+            ${liveMsgs.map(m => `<div style="padding:6px 8px; border-bottom:1px solid var(--border-subtle);"><strong>[${HVApi.escapeHtml(m.origin_label)}]</strong> ${HVApi.escapeHtml(m.source_name)}: ${HVApi.escapeHtml((m.message_text || m.caption_text || '[Media]').slice(0, 90))} <span style="color:var(--text-muted);">(${HVApi.escapeHtml(m.external_timestamp || m.created_at)})</span></div>`).join('') || '<div style="color:var(--text-muted);">No Telegram/WhatsApp messages received yet.</div>'}
+          </div>
+        </div>
+        <div class="hv-card">
+          <h3 style="margin:0 0 10px;">Admin Signal Audit &amp; Integration Errors</h3>
+          <div style="max-height:220px; overflow-y:auto; display:flex; flex-direction:column; gap:6px; font-size:12px;">
+            ${auditLogs.map(l => `<div style="padding:5px 0; border-bottom:1px solid var(--border-subtle);"><strong>${HVApi.escapeHtml(l.action)}</strong> &bull; ${HVApi.escapeHtml(l.note)} <span style="color:var(--text-muted);">(${HVApi.escapeHtml(l.created_at)})</span></div>`).join('') || ''}
+            ${intErrors.map(e => `<div style="padding:5px 0; color:var(--bearish); border-bottom:1px solid var(--border-subtle);">[ERROR ${HVApi.escapeHtml(e.provider)}] ${HVApi.escapeHtml(e.model)} (${HVApi.escapeHtml(e.created_at)})</div>`).join('') || ''}
+            ${!auditLogs.length && !intErrors.length ? '<div style="color:var(--text-muted);">No audit events or integration errors recorded yet.</div>' : ''}
+          </div>
+        </div>
+      </div>
     `;
 
-    document.getElementById('adm-sig-form').addEventListener('submit', async (ev) => {
+    // Composer live preview
+    document.getElementById('as-preview-btn')?.addEventListener('click', () => {
+      const box = document.getElementById('as-preview-box');
+      const inst = document.getElementById('as-inst').value || 'INSTRUMENT';
+      const dir = document.getElementById('as-dir').value;
+      const tf = document.getElementById('as-tf').value;
+      const entry = document.getElementById('as-zone').value || document.getElementById('as-entry').value || '—';
+      const sl = document.getElementById('as-sl').value || '—';
+      const tp1 = document.getElementById('as-tp1').value || '—';
+      const txt = document.getElementById('as-analysis').value || '';
+      box.style.display = 'block';
+      box.innerHTML = `<div class="hv-micro-label" style="margin-bottom:6px;">Signal Preview (ADMIN)</div>
+        <strong>${HVApi.escapeHtml(inst.toUpperCase())} &bull; ${HVApi.escapeHtml(dir)} &bull; ${HVApi.escapeHtml(tf)}</strong>
+        <div class="tabular-nums" style="margin-top:4px; font-size:12.5px;">Entry: ${HVApi.escapeHtml(entry)} | SL: ${HVApi.escapeHtml(sl)} | TP1: ${HVApi.escapeHtml(tp1)}</div>
+        ${txt ? `<div style="margin-top:6px; font-size:12.5px; white-space:pre-wrap; color:var(--text-secondary);">${HVApi.escapeHtml(txt)}</div>` : ''}`;
+    });
+
+    // Composer submit (multipart for optional screenshot upload)
+    document.getElementById('adm-sig-form')?.addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      const extTg = document.getElementById('as-ext-tg').checked;
+      const extWa = document.getElementById('as-ext-wa').checked;
+      let confirmExt = false;
+      if (extTg || extWa) {
+        if (!window.confirm('You selected external Telegram/WhatsApp publishing. Confirm sending this Admin signal externally?')) {
+          return;
+        }
+        confirmExt = true;
+      }
+
+      const btn = document.getElementById('as-publish-btn');
+      btn.disabled = true; btn.textContent = 'Publishing...';
+      try {
+        const fd = new FormData();
+        fd.append('market_code', document.getElementById('as-mkt').value);
+        fd.append('instrument', document.getElementById('as-inst').value);
+        fd.append('direction', document.getElementById('as-dir').value);
+        fd.append('timeframe', document.getElementById('as-tf').value);
+        fd.append('entry_price', document.getElementById('as-entry').value);
+        fd.append('entry_zone', document.getElementById('as-zone').value);
+        fd.append('stop_loss', document.getElementById('as-sl').value);
+        fd.append('take_profit_1', document.getElementById('as-tp1').value);
+        fd.append('take_profit_2', document.getElementById('as-tp2').value);
+        fd.append('take_profit_3', document.getElementById('as-tp3').value);
+        fd.append('risk_note', document.getElementById('as-note').value);
+        fd.append('formatted_message', document.getElementById('as-analysis').value);
+        fd.append('status', document.getElementById('as-status').value);
+        fd.append('trade_status', document.getElementById('as-life').value);
+        if (document.getElementById('as-pinned').checked) fd.append('is_pinned', '1');
+        if (extTg) fd.append('publish_to_telegram', '1');
+        if (extWa) {
+          fd.append('publish_to_whatsapp', '1');
+          fd.append('whatsapp_recipient', document.getElementById('as-ext-wa-to').value);
+        }
+        if (confirmExt) fd.append('confirm_external_publish', '1');
+        const chartFile = document.getElementById('as-chart').files[0];
+        if (chartFile) fd.append('chart_image', chartFile);
+
+        await HVApi.post('admin/signals', fd);
+        HVApi.toast('Admin signal published cleanly.', 'success');
+        this.renderSignalsAdmin();
+      } catch (err) {
+        HVApi.toast(err.message, 'error');
+      } finally {
+        btn.disabled = false; btn.textContent = 'Publish Admin Signal';
+      }
+    });
+
+    // Inline Edit Drawer for Existing Admin Signals
+    document.querySelectorAll('.adm-edit-sig-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const sig = JSON.parse(btn.dataset.sig);
+        const wrap = document.getElementById('adm-sig-edit-wrap');
+        wrap.style.display = 'block';
+        wrap.innerHTML = `
+          <form id="adm-sig-edit-form" style="display:flex; flex-direction:column; gap:8px;">
+            <div class="hv-flex-between"><strong>Editing Admin Signal: ${HVApi.escapeHtml(sig.instrument)}</strong><button type="button" class="btn btn-ghost btn-sm" onclick="document.getElementById('adm-sig-edit-wrap').style.display='none'">Close</button></div>
+            <div class="hv-grid-4" style="gap:8px;">
+              <input id="ed-entry" class="hv-input" value="${HVApi.escapeHtml(sig.entry_price)}" placeholder="Entry Price" />
+              <input id="ed-zone" class="hv-input" value="${HVApi.escapeHtml(sig.entry_zone)}" placeholder="Entry Zone" />
+              <input id="ed-sl" class="hv-input" value="${HVApi.escapeHtml(sig.stop_loss)}" placeholder="Stop Loss" />
+              <input id="ed-tp1" class="hv-input" value="${HVApi.escapeHtml(sig.take_profit_1)}" placeholder="Take Profit 1" />
+            </div>
+            <textarea id="ed-msg" class="hv-textarea" style="min-height:60px;">${HVApi.escapeHtml(sig.formatted_message)}</textarea>
+            <div class="hv-flex-between"><input id="ed-note" class="hv-input" value="${HVApi.escapeHtml(sig.risk_note)}" placeholder="Risk note" style="flex:1; margin-right:8px;" /><button type="submit" class="btn btn-primary btn-sm">Save Edit</button></div>
+          </form>`;
+        document.getElementById('adm-sig-edit-form').addEventListener('submit', async (ev) => {
+          ev.preventDefault();
+          await HVApi.patch(`admin/signals/${sig.uuid}`, {
+            entry_price: document.getElementById('ed-entry').value,
+            entry_zone: document.getElementById('ed-zone').value,
+            stop_loss: document.getElementById('ed-sl').value,
+            take_profit_1: document.getElementById('ed-tp1').value,
+            formatted_message: document.getElementById('ed-msg').value,
+            risk_note: document.getElementById('ed-note').value,
+          });
+          HVApi.toast('Admin signal updated & audited.', 'success');
+          this.renderSignalsAdmin();
+        });
+      });
+    });
+
+    document.getElementById('adm-src-form')?.addEventListener('submit', async (ev) => {
       ev.preventDefault();
       try {
-        await HVApi.post('admin/signals', {
-          market_code: document.getElementById('as-mkt').value,
-          instrument: document.getElementById('as-inst').value,
-          direction: document.getElementById('as-dir').value,
-          timeframe: document.getElementById('as-tf').value,
-          entry_price: document.getElementById('as-entry').value,
-          stop_loss: document.getElementById('as-sl').value,
-          take_profit_1: document.getElementById('as-tp1').value,
-          take_profit_2: document.getElementById('as-tp2').value,
-          risk_note: document.getElementById('as-note').value,
-          raw_message: document.getElementById('as-raw').value,
-          format_with_ai: document.getElementById('as-ai').checked,
-          status: document.getElementById('as-status').value,
+        await HVApi.post('admin/signals/sources', {
+          provider: document.getElementById('src-provider').value,
+          source_name: document.getElementById('src-name').value,
+          external_source_id: document.getElementById('src-ext-id').value,
+          is_enabled: true,
         });
-        HVApi.toast('Trading signal saved.', 'success');
+        HVApi.toast('Authorized source saved.', 'success');
+        this.renderSignalsAdmin();
+      } catch (err) {
+        HVApi.toast(err.message, 'error');
+      }
+    });
+
+    document.getElementById('adm-tg-sync-btn')?.addEventListener('click', async () => {
+      try {
+        const r = await HVApi.post('admin/signals/sync-telegram', {});
+        HVApi.toast(`Telegram checked: ${r.data.ingested} new, ${r.data.duplicates} dup.`, 'success');
         this.renderSignalsAdmin();
       } catch (err) {
         HVApi.toast(err.message, 'error');
@@ -1144,25 +1399,12 @@ const HVAdmin = {
           instrument: document.getElementById('adm-gen-inst').value,
           timeframe: document.getElementById('adm-gen-tf').value,
         });
-        HVApi.toast(resG.message || 'Live signal generated.', 'success');
+        HVApi.toast(resG.message || 'AI Market Signal generated.', 'success');
         this.renderSignalsAdmin();
       } catch (err) {
         HVApi.toast(err.message, 'error');
       } finally {
-        btn.disabled = false; btn.textContent = 'Generate Live Signal';
-      }
-    });
-
-    document.getElementById('adm-tg-form').addEventListener('submit', async (ev) => {
-      ev.preventDefault();
-      try {
-        await HVApi.post('admin/signals/telegram-settings', {
-          channel_id: document.getElementById('tg-ch').value,
-          auto_publish: document.getElementById('tg-auto').checked,
-        });
-        HVApi.toast('Telegram preferences saved.', 'success');
-      } catch (err) {
-        HVApi.toast(err.message, 'error');
+        btn.disabled = false; btn.textContent = 'Generate AI Market Signal';
       }
     });
   },
