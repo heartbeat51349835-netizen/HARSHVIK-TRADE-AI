@@ -236,6 +236,11 @@ if (!function_exists('hv_config')) {
                 'app_secret' => hv_env('WHATSAPP_APP_SECRET', ''),
                 'graph_version' => hv_env('WHATSAPP_GRAPH_VERSION', 'v21.0'),
             ],
+            'web_push' => [
+                'vapid_public_key' => hv_env('VAPID_PUBLIC_KEY', ''),
+                'vapid_private_key' => hv_env('VAPID_PRIVATE_KEY', ''),
+                'vapid_subject' => hv_env('VAPID_SUBJECT', ''),
+            ],
         ];
 
         return $cached;

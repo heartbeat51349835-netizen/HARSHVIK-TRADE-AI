@@ -23,6 +23,8 @@ require_once ROOT_PATH . '/services/OpenAIService.php';
 require_once ROOT_PATH . '/services/MarketDataService.php';
 require_once ROOT_PATH . '/services/SignalEngineService.php';
 require_once ROOT_PATH . '/services/LiveMessagingService.php';
+require_once ROOT_PATH . '/services/WebPushService.php';
+require_once ROOT_PATH . '/services/NotificationService.php';
 
 require_once __DIR__ . '/routes_auth.php';
 require_once __DIR__ . '/routes_billing.php';

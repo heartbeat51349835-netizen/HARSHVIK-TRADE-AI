@@ -108,6 +108,16 @@ const HVDash = {
 
       this.initGlobalSearch();
       this.initNotifPopover();
+      this.refreshUnreadCount();
+      if (navigator.serviceWorker && navigator.serviceWorker.addEventListener) {
+        navigator.serviceWorker.addEventListener('message', (ev) => {
+          if (ev.data && ev.data.type === 'HV_OPEN_URL' && ev.data.url) {
+            this.navigateNotificationUrl(ev.data.url);
+          }
+        });
+      }
+      if (this.state.notifPollTimer) clearInterval(this.state.notifPollTimer);
+      this.state.notifPollTimer = setInterval(() => this.refreshUnreadCount(), 30000);
 
       document.addEventListener('click', (ev) => {
         const pWrap = document.getElementById('profile-wrap');
@@ -124,9 +134,10 @@ const HVDash = {
       });
 
       window.addEventListener('hashchange', () => {
-        const hv = window.location.hash.replace('#', '') || 'overview';
-        if (hv !== this.state.currentView) {
-          this.go(hv);
+        const rawHash = window.location.hash.replace('#', '') || 'overview';
+        const cleanView = rawHash.split('?')[0];
+        if (cleanView !== this.state.currentView || rawHash.includes('signal=')) {
+          this.go(rawHash);
         }
       });
 
@@ -228,6 +239,59 @@ const HVDash = {
     });
   },
 
+  setNotifBadge(count) {
+    const n = Math.max(0, Number(count) || 0);
+    const badgeEl = document.getElementById('notif-badge');
+    if (!badgeEl) return;
+    if (n > 0) {
+      badgeEl.style.display = 'inline-flex';
+      badgeEl.textContent = n > 99 ? '99+' : String(n);
+    } else {
+      badgeEl.style.display = 'none';
+      badgeEl.textContent = '0';
+    }
+  },
+
+  async refreshUnreadCount() {
+    try {
+      const res = await HVApi.get('notifications/unread-count');
+      this.setNotifBadge(res.data?.unread_count ?? 0);
+    } catch {}
+  },
+
+  navigateNotificationUrl(destUrl) {
+    const raw = String(destUrl || '').trim();
+    if (!raw) {
+      this.go('notifications');
+      return;
+    }
+    if (raw.startsWith('/dashboard/#') || raw.startsWith('#')) {
+      const hashPart = raw.includes('#') ? raw.split('#')[1] : 'notifications';
+      this.go(hashPart || 'notifications');
+      return;
+    }
+    if (raw.startsWith('/')) {
+      window.location.href = raw;
+      return;
+    }
+    this.go('notifications');
+  },
+
+  async openNotificationItem(id, destUrl, isRead) {
+    if (!isRead && id) {
+      try {
+        const res = await HVApi.post(`notifications/${id}/read`, {});
+        this.setNotifBadge(res.data?.unread_count ?? 0);
+      } catch {}
+    }
+    document.getElementById('notif-popover')?.classList.remove('open');
+    if (destUrl) {
+      this.navigateNotificationUrl(destUrl);
+    } else if (this.state.currentView === 'notifications') {
+      this.renderNotifications();
+    }
+  },
+
   initNotifPopover() {
     const bell = document.getElementById('notif-bell-btn');
     const pop = document.getElementById('notif-popover');
@@ -239,16 +303,38 @@ const HVDash = {
       pop.classList.toggle('open', willOpen);
       if (!willOpen) return;
       const list = document.getElementById('notif-popover-list');
+      list.innerHTML = '<div style="padding:10px 4px; color:var(--text-muted);">Loading notifications...</div>';
       try {
         const res = await HVApi.get('notifications');
-        const rows = (res.data || []).slice(0, 6);
+        const payload = res.data || {};
+        const items = Array.isArray(payload) ? payload : (payload.items || []);
+        if (typeof payload.unread_count === 'number') this.setNotifBadge(payload.unread_count);
+        const rows = items.slice(0, 7);
         list.innerHTML = rows.length
-          ? rows.map(n => `
-              <div style="padding:7px 4px; border-bottom:1px solid var(--border-subtle); opacity:${n.is_read ? 0.65 : 1};">
-                <div style="font-weight:600; color:var(--text-primary);">${HVApi.escapeHtml(n.title)}</div>
-                <div style="font-size:11.5px; color:var(--text-muted); margin-top:2px;">${HVApi.escapeHtml(n.message)}</div>
-              </div>`).join('')
-          : '<div style="padding:12px 4px; color:var(--text-muted);">No unread notifications.</div>';
+          ? rows.map(n => {
+              const typeBadge = String(n.notification_type || n.category || 'system').replace(/_/g, ' ').toUpperCase();
+              const isRead = Number(n.is_read) === 1;
+              return `
+                <button type="button" class="hv-notif-pop-item" data-nid="${Number(n.id)}" data-url="${HVApi.escapeHtml(n.destination_url || '')}" data-read="${isRead ? '1' : '0'}"
+                  style="display:block; width:100%; text-align:left; background:none; border:none; border-bottom:1px solid var(--border-subtle); padding:8px 4px; cursor:pointer; opacity:${isRead ? 0.65 : 1}; color:inherit;">
+                  <div class="hv-flex-between" style="gap:6px; margin-bottom:2px;">
+                    <span style="font-weight:600; font-size:12px; color:var(--text-primary);">${!isRead ? '<span style="display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--accent);margin-right:5px;"></span>' : ''}${HVApi.escapeHtml(n.title)}</span>
+                    <span class="hv-badge" style="font-size:9.5px; padding:1px 5px;">${HVApi.escapeHtml(typeBadge)}</span>
+                  </div>
+                  <div style="font-size:11.5px; color:var(--text-muted); line-height:1.4;">${HVApi.escapeHtml(n.message)}</div>
+                </button>`;
+            }).join('')
+          : '<div style="padding:12px 4px; color:var(--text-muted);">No notifications yet.</div>';
+
+        list.querySelectorAll('.hv-notif-pop-item').forEach(btn => {
+          btn.addEventListener('click', () => {
+            this.openNotificationItem(
+              Number(btn.dataset.nid),
+              btn.dataset.url || '',
+              btn.dataset.read === '1'
+            );
+          });
+        });
       } catch {
         list.innerHTML = '<div style="padding:10px 4px; color:var(--text-muted);">Unable to load notifications.</div>';
       }
@@ -384,14 +470,28 @@ const HVDash = {
       this.state.signalsPollTimer = null;
     }
 
+    if (typeof view === 'string' && view.includes('?')) {
+      const [vPart, qPart] = view.split('?');
+      const params = new URLSearchParams(qPart || '');
+      const sigId = params.get('signal');
+      if (sigId) {
+        this.state.focusSignalUuid = sigId;
+        this.state.signalsTab = 'all-signals';
+      }
+      view = vPart || 'overview';
+    }
+
     if (view === 'subscription') {
       view = 'overview';
     }
 
     this.state.currentView = view;
     this.updateHeaderBreadcrumb(view);
-    if (window.location.hash !== '#' + view) {
-      window.location.hash = view;
+    const targetHash = (view === 'signals' && this.state.focusSignalUuid)
+      ? `signals?signal=${encodeURIComponent(this.state.focusSignalUuid)}`
+      : view;
+    if (window.location.hash !== '#' + targetHash) {
+      window.location.hash = targetHash;
     }
     document.querySelectorAll('.hv-sidebar-item').forEach(el => {
       el.classList.toggle('active', el.dataset.view === view);
@@ -499,15 +599,7 @@ const HVDash = {
       if (Array.isArray(d.recent_analyses)) {
         this.state.analyses = d.recent_analyses;
       }
-      const badgeEl = document.getElementById('notif-badge');
-      if (badgeEl) {
-        if (d.unread_notifications > 0) {
-          badgeEl.style.display = 'inline-flex';
-          badgeEl.textContent = d.unread_notifications;
-        } else {
-          badgeEl.style.display = 'none';
-        }
-      }
+      this.setNotifBadge(d.unread_notifications);
 
       const js = d.journal_stats || { total_trades: 0, winning_trades: 0, losing_trades: 0, breakeven_trades: 0, win_rate: 0, avg_rr: 0, profit_factor: 0, net_pnl: 0, max_drawdown: 0, equity_series: [], monthly_breakdown: {} };
       const chartEnt = this.getEntitlement('ai_chart_analysis');
@@ -3021,24 +3113,201 @@ const HVDash = {
     drawCal();
   },
 
-  // 11. NOTIFICATIONS
+  // 11. NOTIFICATIONS & BROWSER WEB PUSH CENTER
+  urlBase64ToUint8Array(base64String) {
+    const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
+    const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
+    const rawData = window.atob(base64);
+    const outputArray = new Uint8Array(rawData.length);
+    for (let i = 0; i < rawData.length; ++i) {
+      outputArray[i] = rawData.charCodeAt(i);
+    }
+    return outputArray;
+  },
+
+  async enableBrowserPush() {
+    if (!('Notification' in window) || !('serviceWorker' in navigator) || !('PushManager' in window)) {
+      HVApi.toast('Browser push notifications are not supported in this browser.', 'error');
+      return;
+    }
+    const btn = document.getElementById('push-enable-btn');
+    if (btn) { btn.disabled = true; btn.textContent = 'Enabling...'; }
+    try {
+      const vapidRes = await HVApi.get('push/vapid-public-key');
+      const vData = vapidRes.data || {};
+      if (!vData.configured || !vData.public_key) {
+        HVApi.toast('Browser push keys are not configured yet on the server.', 'error');
+        return;
+      }
+
+      // Request permission strictly inside explicit user click gesture
+      const perm = await Notification.requestPermission();
+      if (perm !== 'granted') {
+        HVApi.toast(perm === 'denied' ? 'Browser notifications were blocked. Allow them in browser site settings.' : 'Notification permission was dismissed.', 'error');
+        await this.renderNotifications();
+        return;
+      }
+
+      const reg = await navigator.serviceWorker.register('/sw.js', { scope: '/' });
+      await navigator.serviceWorker.ready;
+
+      let sub = await reg.pushManager.getSubscription();
+      const appServerKey = this.urlBase64ToUint8Array(vData.public_key);
+      if (sub) {
+        // Refresh existing subscription if needed
+        const existingKey = sub.options?.applicationServerKey ? new Uint8Array(sub.options.applicationServerKey) : null;
+        const sameKey = existingKey && existingKey.length === appServerKey.length && existingKey.every((v, idx) => v === appServerKey[idx]);
+        if (!sameKey) {
+          await sub.unsubscribe();
+          sub = null;
+        }
+      }
+      if (!sub) {
+        sub = await reg.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: appServerKey,
+        });
+      }
+
+      await HVApi.post('push/subscribe', { subscription: sub.toJSON() });
+      HVApi.toast('Browser push notifications enabled for this device.', 'success');
+      await this.renderNotifications();
+    } catch (err) {
+      HVApi.toast(err.message || 'Unable to enable browser push notifications.', 'error');
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = 'Enable Browser Push'; }
+    }
+  },
+
+  async disableBrowserPush() {
+    try {
+      let endpoint = '';
+      if ('serviceWorker' in navigator) {
+        const reg = await navigator.serviceWorker.getRegistration('/');
+        const sub = reg ? await reg.pushManager.getSubscription() : null;
+        if (sub) {
+          endpoint = sub.endpoint || '';
+          await sub.unsubscribe();
+        }
+      }
+      await HVApi.post('push/unsubscribe', { endpoint });
+      HVApi.toast('Browser push notifications disabled for this device.', 'success');
+      await this.renderNotifications();
+    } catch (err) {
+      HVApi.toast(err.message || 'Unable to unsubscribe browser push.', 'error');
+    }
+  },
+
   async renderNotifications() {
     const main = document.getElementById('dash-main');
-    const res = await HVApi.get('notifications');
+    const [res, pushRes] = await Promise.all([
+      HVApi.get('notifications'),
+      HVApi.get('push/status').catch(() => ({ data: { vapid: { configured: false }, active_count: 0, subscriptions: [] } })),
+    ]);
+
+    const payload = res.data || {};
+    const items = Array.isArray(payload) ? payload : (payload.items || []);
+    const unread = Number(payload.unread_count ?? items.filter(x => Number(x.is_read) === 0).length);
+    this.setNotifBadge(unread);
+
+    const pushData = pushRes.data || {};
+    const vapidCfg = pushData.vapid || {};
+    const supported = ('Notification' in window) && ('serviceWorker' in navigator) && ('PushManager' in window);
+    const browserPerm = supported && typeof Notification !== 'undefined' ? Notification.permission : 'unsupported';
+    let localSubActive = false;
+    if (supported && navigator.serviceWorker) {
+      try {
+        const reg = await navigator.serviceWorker.getRegistration('/');
+        localSubActive = Boolean(reg && await reg.pushManager.getSubscription());
+      } catch {}
+    }
+
     main.innerHTML = `
-      <div class="hv-flex-between" style="margin-bottom:16px;">
-        <h1 style="margin:0; font-size:24px;">Notifications</h1>
-        <button class="btn btn-secondary btn-sm" onclick="HVApi.post('notifications/read-all').then(()=>HVDash.renderNotifications())">Mark All Read</button>
+      <div class="hv-flex-between" style="margin-bottom:16px; flex-wrap:wrap; gap:10px;">
+        <div>
+          <h1 style="margin:0 0 4px; font-size:24px;">Notification Center</h1>
+          <div style="font-size:13px; color:var(--text-secondary);">In-app trading signal alerts, platform updates &amp; browser push settings.</div>
+        </div>
+        <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+          <span class="hv-badge ${unread > 0 ? 'hv-badge-info' : ''}">${unread} Unread</span>
+          <button type="button" class="btn btn-secondary btn-sm" id="notif-refresh-btn">Refresh</button>
+          <button type="button" class="btn btn-secondary btn-sm" id="notif-read-all-btn" ${unread === 0 ? 'disabled' : ''}>Mark All Read</button>
+        </div>
       </div>
-      <div class="hv-card">
-        ${(res.data || []).map(n => `
-          <div style="padding:12px 0; border-bottom:1px solid var(--border-subtle); opacity:${n.is_read ? 0.65 : 1};">
-            <div class="hv-flex-between"><strong>${HVApi.escapeHtml(n.title)}</strong><span class="hv-badge">${HVApi.escapeHtml(n.category)}</span></div>
-            <div style="font-size:13px; color:var(--text-secondary); margin-top:4px;">${HVApi.escapeHtml(n.message)}</div>
+
+      <section class="fv-section-card" style="margin-bottom:18px;">
+        <div class="hv-flex-between" style="flex-wrap:wrap; gap:12px;">
+          <div>
+            <div style="display:flex; align-items:center; gap:8px; margin-bottom:4px; flex-wrap:wrap;">
+              <strong style="font-size:15px;">Browser Push Notifications</strong>
+              <span class="hv-badge ${localSubActive ? 'hv-badge-bullish' : (browserPerm === 'denied' ? 'hv-badge-bearish' : 'hv-badge-warning')}">
+                ${!supported ? 'UNSUPPORTED' : (localSubActive ? 'ACTIVE ON THIS DEVICE' : (browserPerm === 'denied' ? 'BLOCKED IN BROWSER' : 'NOT ENABLED'))}
+              </span>
+              <span class="hv-badge">${Number(pushData.active_count || 0)} Active Subscription(s)</span>
+            </div>
+            <div style="font-size:12.5px; color:var(--text-muted);">
+              ${!supported
+                ? 'Your current browser does not support Web Push / Service Workers.'
+                : (!vapidCfg.configured
+                  ? 'Server Web Push keys are awaiting administrator configuration.'
+                  : 'Receive real-time alerts when trading signals are published, updated, closed, or cancelled — even when this tab is in the background.')}
+            </div>
           </div>
-        `).join('') || '<div style="color:var(--text-muted);">No notifications.</div>'}
+          <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+            ${supported && vapidCfg.configured ? `
+              <button type="button" id="push-enable-btn" class="btn btn-primary btn-sm">${localSubActive ? 'Refresh Subscription' : 'Enable Browser Push'}</button>
+              ${(localSubActive || Number(pushData.active_count || 0) > 0) ? `<button type="button" id="push-disable-btn" class="btn btn-ghost btn-sm" style="color:var(--bearish);">Unsubscribe</button>` : ''}
+            ` : ''}
+          </div>
+        </div>
+      </section>
+
+      <div class="hv-card" id="notif-history-card">
+        ${items.length ? items.map(n => {
+          const isRead = Number(n.is_read) === 1;
+          const typeLabel = String(n.notification_type || n.category || 'system').replace(/_/g, ' ').toUpperCase();
+          const typeClass = (n.notification_type === 'signal' || n.notification_type === 'alert') ? 'hv-badge-bullish' : (n.notification_type === 'signal_update' ? 'hv-badge-info' : '');
+          return `
+            <div class="hv-notif-row" style="padding:13px 4px; border-bottom:1px solid var(--border-subtle); opacity:${isRead ? 0.72 : 1};">
+              <div class="hv-flex-between" style="gap:8px; flex-wrap:wrap; margin-bottom:4px;">
+                <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                  ${!isRead ? '<span style="width:7px; height:7px; border-radius:50%; background:var(--accent); display:inline-block;"></span>' : ''}
+                  <strong>${HVApi.escapeHtml(n.title)}</strong>
+                  <span class="hv-badge ${typeClass}" style="font-size:10px;">${HVApi.escapeHtml(typeLabel)}</span>
+                </div>
+                <span class="tabular-nums" style="font-size:11.5px; color:var(--text-muted);">${HVApi.escapeHtml(n.created_at)} UTC</span>
+              </div>
+              <div style="font-size:13px; color:var(--text-secondary); margin:4px 0 8px; white-space:pre-wrap; line-height:1.5;">${HVApi.escapeHtml(n.message)}</div>
+              <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+                ${n.destination_url ? `<button type="button" class="btn btn-secondary btn-sm notif-open-btn" data-nid="${Number(n.id)}" data-url="${HVApi.escapeHtml(n.destination_url)}" data-read="${isRead ? '1' : '0'}">Open Destination &rarr;</button>` : ''}
+                ${!isRead ? `<button type="button" class="btn btn-ghost btn-sm notif-mark-read-btn" data-nid="${Number(n.id)}">Mark Read</button>` : '<span style="font-size:11.5px; color:var(--text-muted);">Read</span>'}
+              </div>
+            </div>`;
+        }).join('') : '<div style="padding:18px 0; color:var(--text-muted);">No notifications yet.</div>'}
       </div>
     `;
+
+    document.getElementById('notif-refresh-btn')?.addEventListener('click', () => this.renderNotifications());
+    document.getElementById('notif-read-all-btn')?.addEventListener('click', async () => {
+      await HVApi.post('notifications/read-all', {});
+      HVApi.toast('All notifications marked as read.', 'success');
+      await this.renderNotifications();
+    });
+    document.getElementById('push-enable-btn')?.addEventListener('click', () => this.enableBrowserPush());
+    document.getElementById('push-disable-btn')?.addEventListener('click', () => this.disableBrowserPush());
+
+    document.querySelectorAll('.notif-open-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        this.openNotificationItem(Number(btn.dataset.nid), btn.dataset.url || '', btn.dataset.read === '1');
+      });
+    });
+    document.querySelectorAll('.notif-mark-read-btn').forEach(btn => {
+      btn.addEventListener('click', async () => {
+        const resRead = await HVApi.post(`notifications/${Number(btn.dataset.nid)}/read`, {});
+        this.setNotifBadge(resRead.data?.unread_count ?? 0);
+        await this.renderNotifications();
+      });
+    });
   },
 
   // TRADING SIGNALS MODULE — Two Clean Independent Sections: All Signals (Unified Feed) & AI Market Signals
@@ -3171,7 +3440,7 @@ const HVDash = {
           const tps = [it.take_profit_1, it.take_profit_2, it.take_profit_3].filter(Boolean).join(' / ') || '—';
 
           return `
-            <article class="hv-card" style="${it.is_pinned ? 'border-color:rgba(34, 197, 94, 0.45);' : ''}">
+            <article class="hv-card" data-signal-uuid="${HVApi.escapeHtml(it.uuid)}" style="${it.is_pinned ? 'border-color:rgba(34, 197, 94, 0.45);' : ''}">
               <div class="hv-flex-between" style="margin-bottom:10px; flex-wrap:wrap; gap:8px;">
                 <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
                   <strong style="font-size:17px;">${HVApi.escapeHtml(it.instrument)}</strong>
@@ -3226,6 +3495,16 @@ const HVDash = {
           <strong style="display:block; color:var(--text-primary); margin-bottom:6px;">No Signals Published Yet</strong>
           <span style="font-size:13px;">Updates and signals will appear here in chronological order as soon as they arrive.</span>
         </div>`;
+
+      if (this.state.focusSignalUuid) {
+        const focusEl = grid.querySelector(`[data-signal-uuid="${CSS.escape ? CSS.escape(this.state.focusSignalUuid) : this.state.focusSignalUuid}"]`);
+        if (focusEl) {
+          focusEl.style.borderColor = 'var(--accent)';
+          focusEl.style.boxShadow = '0 0 0 2px rgba(34, 197, 94, 0.25)';
+          focusEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          this.state.focusSignalUuid = '';
+        }
+      }
 
       if (pagEl) {
         pagEl.innerHTML = `

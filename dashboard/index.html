@@ -5,12 +5,12 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Workspace — HARSHVIK AI | HARSHVIK GROUP</title>
   <meta name="robots" content="noindex, nofollow" />
-  <link rel="icon" type="image/png" sizes="64x64" href="/assets/images/favicon-64.png?v=20261215p" />
-  <link rel="icon" type="image/png" sizes="32x32" href="/assets/images/favicon-32.png?v=20261215p" />
-  <link rel="icon" type="image/svg+xml" href="/assets/images/favicon.svg?v=20261215p" />
-  <link rel="apple-touch-icon" sizes="180x180" href="/assets/images/apple-touch-icon.png?v=20261215p" />
-  <link rel="stylesheet" href="/assets/css/theme.css?v=20261215p" />
-  <link rel="stylesheet" href="/assets/css/dashboard.css?v=20261215p" />
+  <link rel="icon" type="image/png" sizes="64x64" href="/assets/images/favicon-64.png?v=20261215q" />
+  <link rel="icon" type="image/png" sizes="32x32" href="/assets/images/favicon-32.png?v=20261215q" />
+  <link rel="icon" type="image/svg+xml" href="/assets/images/favicon.svg?v=20261215q" />
+  <link rel="apple-touch-icon" sizes="180x180" href="/assets/images/apple-touch-icon.png?v=20261215q" />
+  <link rel="stylesheet" href="/assets/css/theme.css?v=20261215q" />
+  <link rel="stylesheet" href="/assets/css/dashboard.css?v=20261215q" />
 </head>
 <body class="hv-dash-body">
   <div id="dash-sidebar-backdrop" class="hv-sidebar-backdrop" style="top:0;" onclick="HVDash.toggleSidebar(false)"></div>
@@ -21,7 +21,7 @@
       <div class="fv-sidebar-top">
         <a href="/index.html" class="hv-brand" aria-label="HARSHVIK GROUP Home">
           <span class="hv-brand-mark">
-            <img src="/assets/images/brand-icon.png?v=20261215p" alt="HARSHVIK GROUP" class="hv-brand-icon-img" width="30" height="30" />
+            <img src="/assets/images/brand-icon.png?v=20261215q" alt="HARSHVIK GROUP" class="hv-brand-icon-img" width="30" height="30" />
           </span>
           <span class="hv-brand-wordmark">HARSHVIK GROUP</span>
         </a>
@@ -158,7 +158,10 @@
             <div id="notif-popover" class="fv-popover">
               <div class="hv-flex-between" style="padding:4px 4px 8px; border-bottom:1px solid var(--border-subtle); margin-bottom:6px;">
                 <strong style="font-size:12.5px;">Notifications</strong>
-                <button type="button" class="btn btn-ghost btn-sm" style="padding:2px 6px; font-size:11.5px;" onclick="HVDash.go('notifications'); document.getElementById('notif-popover').classList.remove('open')">View All</button>
+                <div style="display:flex; gap:6px; align-items:center;">
+                  <button type="button" class="btn btn-ghost btn-sm" style="padding:2px 6px; font-size:11px;" onclick="HVApi.post('notifications/read-all', {}).then(r => { HVDash.setNotifBadge(0); document.getElementById('notif-popover').classList.remove('open'); if (HVDash.state.currentView === 'notifications') HVDash.renderNotifications(); })">Mark Read</button>
+                  <button type="button" class="btn btn-ghost btn-sm" style="padding:2px 6px; font-size:11px;" onclick="HVDash.go('notifications'); document.getElementById('notif-popover').classList.remove('open')">View All</button>
+                </div>
               </div>
               <div id="notif-popover-list" style="max-height:240px; overflow-y:auto; font-size:12px; color:var(--text-secondary);">Loading notifications...</div>
             </div>
@@ -198,9 +201,9 @@
     </div>
   </div>
 
-  <script src="/assets/js/api.js?v=20261215p"></script>
-  <script src="/assets/js/calculators.js?v=20261215p"></script>
-  <script src="/assets/js/annotator.js?v=20261215p"></script>
-  <script src="/assets/js/dashboard.js?v=20261215p"></script>
+  <script src="/assets/js/api.js?v=20261215q"></script>
+  <script src="/assets/js/calculators.js?v=20261215q"></script>
+  <script src="/assets/js/annotator.js?v=20261215q"></script>
+  <script src="/assets/js/dashboard.js?v=20261215q"></script>
 </body>
 </html>

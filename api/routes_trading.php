@@ -99,7 +99,12 @@ function handle_trading_routes(string $method, string $route): bool
         usort($activity, static fn(array $a, array $b): int => strcmp((string)$b['timestamp'], (string)$a['timestamp']));
         $activity = array_slice($activity, 0, 6);
 
-        $unreadNotifs = (int)(Database::fetchOne('SELECT COUNT(*) AS c FROM notifications WHERE user_id = ? AND is_read = 0', [$uid])['c'] ?? 0);
+        try {
+            SchemaHelper::ensureNotificationsSchema();
+            $unreadNotifs = (int)(Database::fetchOne('SELECT COUNT(*) AS c FROM notifications WHERE user_id = ? AND is_read = 0', [$uid])['c'] ?? 0);
+        } catch (Throwable $e) {
+            $unreadNotifs = (int)(Database::fetchOne('SELECT COUNT(*) AS c FROM notifications WHERE user_id = ? AND is_read = 0', [$uid])['c'] ?? 0);
+        }
         $academyCompleted = 0;
         $publishedSignalsCount = 0;
         try {
@@ -1117,18 +1122,136 @@ function handle_trading_routes(string $method, string $route): bool
         Response::success(['unlocked' => true, 'entitlement' => EntitlementService::evaluateFeatureAccess($user, 'risk_calculator')]);
     }
 
-    // --- Notifications & Profile ---
+    // --- Notifications, Web Push Subscriptions & Profile ---
     if ($route === 'notifications' && $method === 'GET') {
         $user = Auth::requireUser();
-        $rows = Database::fetchAll('SELECT * FROM notifications WHERE user_id = ? ORDER BY id DESC LIMIT 40', [(int)$user['id']]);
-        Response::success($rows);
+        SchemaHelper::ensureNotificationsSchema();
+        $uid = (int)$user['id'];
+        $rows = Database::fetchAll(
+            'SELECT id, user_id, category, notification_type, title, message, destination_url, signal_uuid, is_read, created_at
+             FROM notifications WHERE user_id = ? ORDER BY id DESC LIMIT 60',
+            [$uid]
+        );
+        $unreadCount = (int)(Database::fetchOne('SELECT COUNT(*) AS c FROM notifications WHERE user_id = ? AND is_read = 0', [$uid])['c'] ?? 0);
+        Response::success([
+            'items' => $rows,
+            'unread_count' => $unreadCount,
+            'total' => count($rows),
+        ]);
+    }
+
+    if ($route === 'notifications/unread-count' && $method === 'GET') {
+        $user = Auth::requireUser();
+        SchemaHelper::ensureNotificationsSchema();
+        $unreadCount = (int)(Database::fetchOne('SELECT COUNT(*) AS c FROM notifications WHERE user_id = ? AND is_read = 0', [(int)$user['id']])['c'] ?? 0);
+        Response::success(['unread_count' => $unreadCount]);
+    }
+
+    if (preg_match('#^notifications/(\d+)/read$#', $route, $m) && $method === 'POST') {
+        $user = Auth::requireUser();
+        Auth::verifyCsrf($user);
+        SchemaHelper::ensureNotificationsSchema();
+        $uid = (int)$user['id'];
+        $nid = (int)$m[1];
+        Database::execute('UPDATE notifications SET is_read = 1 WHERE id = ? AND user_id = ?', [$nid, $uid]);
+        $unreadCount = (int)(Database::fetchOne('SELECT COUNT(*) AS c FROM notifications WHERE user_id = ? AND is_read = 0', [$uid])['c'] ?? 0);
+        Response::success(['unread_count' => $unreadCount], 'Notification marked as read.');
     }
 
     if ($route === 'notifications/read-all' && $method === 'POST') {
         $user = Auth::requireUser();
         Auth::verifyCsrf($user);
+        SchemaHelper::ensureNotificationsSchema();
         Database::execute('UPDATE notifications SET is_read = 1 WHERE user_id = ?', [(int)$user['id']]);
-        Response::success(null, 'All notifications marked as read.');
+        Response::success(['unread_count' => 0], 'All notifications marked as read.');
+    }
+
+    if ($route === 'push/vapid-public-key' && $method === 'GET') {
+        Auth::requireUser();
+        SchemaHelper::ensureNotificationsSchema();
+        Response::success(WebPushService::getPublicStatus());
+    }
+
+    if ($route === 'push/status' && $method === 'GET') {
+        $user = Auth::requireUser();
+        SchemaHelper::ensureNotificationsSchema();
+        $subs = Database::fetchAll(
+            'SELECT uuid, content_encoding, user_agent, is_active, failure_count, last_error, expires_at, last_success_at, created_at
+             FROM push_subscriptions WHERE user_id = ? ORDER BY updated_at DESC LIMIT 10',
+            [(int)$user['id']]
+        );
+        $activeCount = count(array_filter($subs, static fn(array $s): bool => !empty($s['is_active'])));
+        Response::success([
+            'vapid' => WebPushService::getPublicStatus(),
+            'active_count' => $activeCount,
+            'subscriptions' => $subs,
+        ]);
+    }
+
+    if ($route === 'push/subscribe' && $method === 'POST') {
+        $user = Auth::requireUser();
+        Auth::verifyCsrf($user);
+        SchemaHelper::ensureNotificationsSchema();
+        $b = Security::readJsonBody();
+        $subInput = is_array($b['subscription'] ?? null) ? $b['subscription'] : $b;
+        try {
+            $norm = WebPushService::validateSubscriptionPayload($subInput);
+        } catch (InvalidArgumentException $e) {
+            Response::error($e->getMessage(), 422);
+        }
+
+        $uid = (int)$user['id'];
+        $ua = Security::sanitizeText((string)($_SERVER['HTTP_USER_AGENT'] ?? ''), 255);
+        $uuid = Security::uuidv4();
+        Database::execute(
+            'INSERT INTO push_subscriptions (
+                uuid, user_id, endpoint, endpoint_hash, p256dh, auth_key, content_encoding,
+                user_agent, is_active, failure_count, last_error, expires_at
+             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, 0, NULL, ?)
+             ON DUPLICATE KEY UPDATE
+                user_id = VALUES(user_id),
+                p256dh = VALUES(p256dh),
+                auth_key = VALUES(auth_key),
+                content_encoding = VALUES(content_encoding),
+                user_agent = VALUES(user_agent),
+                is_active = 1,
+                failure_count = 0,
+                last_error = NULL,
+                expires_at = VALUES(expires_at)',
+            [
+                $uuid,
+                $uid,
+                $norm['endpoint'],
+                $norm['endpoint_hash'],
+                $norm['p256dh'],
+                $norm['auth_key'],
+                $norm['content_encoding'],
+                $ua,
+                $norm['expires_at'],
+            ]
+        );
+        Response::success(['subscribed' => true], 'Browser push subscription enabled.');
+    }
+
+    if ($route === 'push/unsubscribe' && $method === 'POST') {
+        $user = Auth::requireUser();
+        Auth::verifyCsrf($user);
+        SchemaHelper::ensureNotificationsSchema();
+        $b = Security::readJsonBody();
+        $uid = (int)$user['id'];
+        $endpoint = trim((string)($b['endpoint'] ?? ''));
+        if ($endpoint !== '') {
+            Database::execute(
+                "UPDATE push_subscriptions SET is_active = 0, last_error = 'Unsubscribed by user' WHERE user_id = ? AND endpoint_hash = ?",
+                [$uid, hash('sha256', $endpoint)]
+            );
+        } else {
+            Database::execute(
+                "UPDATE push_subscriptions SET is_active = 0, last_error = 'Unsubscribed by user' WHERE user_id = ?",
+                [$uid]
+            );
+        }
+        Response::success(['subscribed' => false], 'Browser push notifications disabled.');
     }
 
     if ($route === 'profile' && $method === 'PATCH') {

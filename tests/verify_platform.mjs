@@ -619,7 +619,37 @@ check('Frontend Dashboard & Admin support single clean 15-timeframe dropdown per
   assert.ok(dashJs.includes("'720'") && dashJs.includes("'240'") && dashJs.includes("'45'") && dashJs.includes("mount.dataset.tvKey"));
   assert.ok(dashJs.includes('an-set-def-tf') && dashJs.includes('sig-gen-tf') && dashJs.includes('bt-tf') && dashJs.includes('sc-tf'));
   assert.ok(admJs.includes('12H') && admJs.includes('45M') && admJs.includes('adm-gen-tf'));
-  assert.ok(dashHtml.includes('20261215p') && admHtml.includes('20261215p'));
+  assert.ok(dashHtml.includes('20261215q') && admHtml.includes('20261215q'));
+});
+
+console.log('\n20. Verifying Notification Management, Auto Signal Alerts & Browser Web Push System...');
+check('Migration 010, WebPushService, NotificationService, Service Worker & VAPID config exist cleanly', () => {
+  const mig10 = fs.readFileSync(path.join(root, 'database/migrations/010_notification_management_webpush.sql'), 'utf8');
+  const wp = fs.readFileSync(path.join(root, 'services/WebPushService.php'), 'utf8');
+  const ns = fs.readFileSync(path.join(root, 'services/NotificationService.php'), 'utf8');
+  const sw = fs.readFileSync(path.join(root, 'sw.js'), 'utf8');
+  const envEx = fs.readFileSync(path.join(root, '.env.example'), 'utf8');
+  const cfg = fs.readFileSync(path.join(root, 'config/config.php'), 'utf8');
+  const ht = fs.readFileSync(path.join(root, '.htaccess'), 'utf8');
+  assert.ok(mig10.includes('notification_campaigns') && mig10.includes('push_subscriptions') && mig10.includes('push_delivery_queue') && mig10.includes('uq_notif_user_event'));
+  assert.ok(wp.includes('encryptAes128GcmPayload') && wp.includes('createVapidJwt') && wp.includes('sendToSubscription') && wp.includes('validateSubscriptionPayload'));
+  assert.ok(ns.includes('dispatchCampaign') && ns.includes('notifySignalEvent') && ns.includes('processPushQueue'));
+  assert.ok(sw.includes("addEventListener('push'") && sw.includes("addEventListener('notificationclick'") && sw.includes('HV_OPEN_URL'));
+  assert.ok(envEx.includes('VAPID_PUBLIC_KEY') && envEx.includes('VAPID_PRIVATE_KEY') && cfg.includes("'web_push'"));
+  assert.ok(ht.includes('sw.js') && ht.includes('Service-Worker-Allowed'));
+});
+check('Customer Notification Center, Admin Broadcasts, Signal Auto-Alerts & Security Guards work cleanly', () => {
+  const tr = fs.readFileSync(path.join(root, 'api/routes_trading.php'), 'utf8');
+  const adm = fs.readFileSync(path.join(root, 'api/routes_admin.php'), 'utf8');
+  const dashJs = fs.readFileSync(path.join(root, 'assets/js/dashboard.js'), 'utf8');
+  const admJs = fs.readFileSync(path.join(root, 'assets/js/admin.js'), 'utf8');
+  const admHtml = fs.readFileSync(path.join(root, 'admin/index.html'), 'utf8');
+  assert.ok(tr.includes("route === 'push/subscribe'") && tr.includes("route === 'push/unsubscribe'") && tr.includes("route === 'notifications/unread-count'") && tr.includes('WHERE id = ? AND user_id = ?'));
+  assert.ok(adm.includes("route === 'admin/notifications/send'") && adm.includes('DUPLICATE_NOTIFICATION') && adm.includes('notifySignalEvent'));
+  assert.ok(adm.includes("if (\$status === 'approved'"), 'Drafts/rejected signals must not trigger notifications');
+  assert.ok(!dashJs.includes('VAPID_PRIVATE_KEY') && !admJs.includes('VAPID_PRIVATE_KEY') && !dashJs.includes('vapid_private_key'));
+  assert.ok(dashJs.includes('enableBrowserPush') && dashJs.includes('disableBrowserPush') && dashJs.includes('push-enable-btn'));
+  assert.ok(admHtml.includes('data-view="notifications"') && admJs.includes('renderNotificationsAdmin') && admJs.includes('anf-preview-btn'));
 });
 
 console.log(`\nALL ${passed} VERIFICATION CHECKS PASSED.`);

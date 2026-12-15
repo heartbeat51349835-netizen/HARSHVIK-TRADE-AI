@@ -844,6 +844,15 @@ function handle_admin_routes(string $method, string $route): bool
             Database::execute('UPDATE trading_signals SET external_publish_results_json = ? WHERE id = ?', [json_encode($extResults), $id]);
         }
 
+        $notifResult = null;
+        if ($status === 'approved' && $createdRow !== null) {
+            try {
+                $notifResult = NotificationService::notifySignalEvent($createdRow, 'published', (int)$admin['id']);
+            } catch (Throwable $e) {
+                error_log('[HARSHVIK_NOTIF] Signal publish notification failed: ' . $e->getMessage());
+            }
+        }
+
         Database::insert(
             'INSERT INTO admin_signal_audit_logs (signal_uuid, admin_user_id, action, previous_snapshot_json, new_snapshot_json, note)
              VALUES (?, ?, "created", NULL, ?, ?)',
@@ -855,6 +864,7 @@ function handle_admin_routes(string $method, string $route): bool
             'uuid' => $uuid,
             'signal' => SignalEngineService::formatSignalRow($createdRow ?: []),
             'external_broadcast' => $extResults,
+            'notification' => $notifResult['campaign'] ?? null,
         ], 'Admin trading signal saved.', 201);
     }
 
@@ -928,8 +938,41 @@ function handle_admin_routes(string $method, string $route): bool
              VALUES (?, ?, ?, ?, ?, ?)',
             [$m[1], (int)$admin['id'], $actionLabel, json_encode($sig, JSON_UNESCAPED_UNICODE), json_encode($updated, JSON_UNESCAPED_UNICODE), Security::sanitizeText($b['audit_note'] ?? "Admin updated signal ({$actionLabel})", 255)]
         );
+        $notifEvent = null;
+        if ($status === 'approved' && $updated !== null) {
+            if (($sig['status'] ?? '') !== 'approved') {
+                $notifEvent = 'published';
+            } elseif ($tradeStatus !== ($sig['trade_status'] ?? 'active')) {
+                if ($tradeStatus === 'cancelled') {
+                    $notifEvent = 'cancelled';
+                } elseif (in_array($tradeStatus, ['closed', 'target_hit', 'stopped_out', 'invalidated', 'expired'], true)) {
+                    $notifEvent = 'closed';
+                } else {
+                    $notifEvent = 'updated';
+                }
+            } else {
+                $watchKeys = ['instrument', 'direction', 'timeframe', 'entry_price', 'entry_zone', 'stop_loss', 'take_profit_1', 'take_profit_2', 'take_profit_3', 'formatted_message'];
+                foreach ($watchKeys as $wk) {
+                    if ((string)($sig[$wk] ?? '') !== (string)($updated[$wk] ?? '')) {
+                        $notifEvent = 'updated';
+                        break;
+                    }
+                }
+            }
+        }
+        $notifResult = null;
+        if ($notifEvent !== null && $updated !== null) {
+            try {
+                $notifResult = NotificationService::notifySignalEvent($updated, $notifEvent, (int)$admin['id']);
+            } catch (Throwable $e) {
+                error_log('[HARSHVIK_NOTIF] Signal update notification failed: ' . $e->getMessage());
+            }
+        }
+
         AuditLogger::log((int)$admin['id'], $admin['role_slug'], 'admin_signal_updated', 'signal', $m[1], ['status' => $status, 'trade_status' => $tradeStatus, 'is_pinned' => $isPinned]);
-        Response::success(SignalEngineService::formatSignalRow($updated ?: []), 'Signal updated.');
+        $formattedSig = SignalEngineService::formatSignalRow($updated ?: []);
+        $formattedSig['notification'] = $notifResult['campaign'] ?? null;
+        Response::success($formattedSig, 'Signal updated.');
     }
 
     if (preg_match('#^admin/signals/([a-f0-9\-]{36})$#i', $route, $m) && $method === 'DELETE') {
@@ -1046,6 +1089,7 @@ function handle_admin_routes(string $method, string $route): bool
         $providerMode = MarketDataService::getActiveProviderMode();
         $tgSt = LiveMessagingService::getTelegramConnectionStatus();
         $waSt = LiveMessagingService::getWhatsAppConnectionStatus();
+        $vapidSt = WebPushService::getPublicStatus();
         $signalStats = [
             'total_signals' => (int)(Database::fetchOne('SELECT COUNT(*) AS c FROM trading_signals')['c'] ?? 0),
             'live_engine_signals' => (int)(Database::fetchOne("SELECT COUNT(*) AS c FROM trading_signals WHERE source = 'market_engine'")['c'] ?? 0),
@@ -1064,6 +1108,7 @@ function handle_admin_routes(string $method, string $route): bool
                 ['name' => 'Razorpay Backend Gateway', 'configured' => ($rzp['key_id'] ?? '') !== '', 'mode' => ($rzp['key_id'] ?? '') !== '' ? 'Preserved (Hidden from Free UI)' : 'Preserved (Unconfigured)'],
                 ['name' => 'Telegram Bot & Channel Ingestion', 'configured' => $tgSt['status'] === 'ACTIVE_VERIFIED', 'mode' => $tgSt['status'] . ' (' . $tgSt['messages_received'] . ' msgs)'],
                 ['name' => 'WhatsApp Business Cloud Webhook', 'configured' => $waSt['status'] === 'ACTIVE_VERIFIED', 'mode' => $waSt['status'] . ' (' . $waSt['messages_received'] . ' msgs)'],
+                ['name' => 'Browser Web Push (VAPID)', 'configured' => !empty($vapidSt['configured']), 'mode' => !empty($vapidSt['configured']) ? ('Configured (' . strtoupper((string)$vapidSt['source']) . ')') : 'Not Configured'],
             ],
             'error_logs' => $recentErrors,
         ]);
@@ -1099,6 +1144,135 @@ function handle_admin_routes(string $method, string $route): bool
         }
         AuditLogger::log((int)$admin['id'], $admin['role_slug'], 'admin_quant_signal_generated', 'signal', (string)$gen['signal']['uuid'], ['instrument' => $inst, 'timeframe' => $tf]);
         Response::success($gen, 'Live technical signal generated.');
+    }
+
+    // --- Notification Management & Web Push Control ---
+    if ($route === 'admin/notifications' && $method === 'GET') {
+        SchemaHelper::ensureNotificationsSchema();
+        $campaigns = Database::fetchAll(
+            'SELECT nc.*, tu.full_name AS target_user_name, tu.email AS target_user_email, cu.full_name AS created_by_name
+             FROM notification_campaigns nc
+             LEFT JOIN users tu ON tu.id = nc.target_user_id
+             LEFT JOIN users cu ON cu.id = nc.created_by
+             ORDER BY nc.id DESC LIMIT 50'
+        );
+        $agg = Database::fetchOne(
+            'SELECT
+                COUNT(*) AS total_campaigns,
+                COALESCE(SUM(in_app_sent), 0) AS total_in_app_sent,
+                COALESCE(SUM(push_sent), 0) AS total_push_sent,
+                COALESCE(SUM(push_failed), 0) AS total_push_failed,
+                COALESCE(SUM(push_expired), 0) AS total_push_expired
+             FROM notification_campaigns'
+        ) ?: [];
+        $activeSubs = (int)(Database::fetchOne('SELECT COUNT(*) AS c FROM push_subscriptions WHERE is_active = 1')['c'] ?? 0);
+        $pendingQueue = (int)(Database::fetchOne("SELECT COUNT(*) AS c FROM push_delivery_queue WHERE status = 'pending' OR (status = 'failed' AND attempts < max_attempts)")['c'] ?? 0);
+        $activeUsers = (int)(Database::fetchOne("SELECT COUNT(*) AS c FROM users WHERE status = 'active'")['c'] ?? 0);
+        $recentFailures = Database::fetchAll(
+            "SELECT q.id, q.campaign_id, q.user_id, q.status, q.attempts, q.http_status, q.error_message, q.created_at
+             FROM push_delivery_queue q
+             WHERE q.status IN ('failed', 'expired')
+             ORDER BY q.id DESC LIMIT 20"
+        );
+        Response::success([
+            'campaigns' => $campaigns,
+            'summary' => [
+                'total_campaigns' => (int)($agg['total_campaigns'] ?? 0),
+                'total_in_app_sent' => (int)($agg['total_in_app_sent'] ?? 0),
+                'total_push_sent' => (int)($agg['total_push_sent'] ?? 0),
+                'total_push_failed' => (int)($agg['total_push_failed'] ?? 0),
+                'total_push_expired' => (int)($agg['total_push_expired'] ?? 0),
+                'active_subscriptions' => $activeSubs,
+                'pending_queue' => $pendingQueue,
+                'active_users' => $activeUsers,
+            ],
+            'vapid' => WebPushService::getPublicStatus(),
+            'recent_push_failures' => $recentFailures,
+        ]);
+    }
+
+    if ($route === 'admin/notifications/users' && $method === 'GET') {
+        $q = trim((string)($_GET['q'] ?? ''));
+        if ($q !== '') {
+            $like = '%' . $q . '%';
+            $users = Database::fetchAll(
+                "SELECT id, full_name, email, phone_e164
+                 FROM users
+                 WHERE status = 'active' AND (full_name LIKE ? OR email LIKE ? OR phone_e164 LIKE ? OR CAST(id AS CHAR) = ?)
+                 ORDER BY id DESC LIMIT 30",
+                [$like, $like, $like, $q]
+            );
+        } else {
+            $users = Database::fetchAll(
+                "SELECT id, full_name, email, phone_e164 FROM users WHERE status = 'active' ORDER BY id DESC LIMIT 30"
+            );
+        }
+        Response::success($users);
+    }
+
+    if ($route === 'admin/notifications/send' && $method === 'POST') {
+        SchemaHelper::ensureNotificationsSchema();
+        $b = Security::readJsonBody();
+        $targetType = ($b['target_type'] ?? 'all') === 'selected' ? 'selected' : 'all';
+        $targetUserId = isset($b['target_user_id']) && is_numeric($b['target_user_id']) ? (int)$b['target_user_id'] : null;
+        $title = Security::sanitizeText((string)($b['title'] ?? ''), 160);
+        $message = Security::sanitizeText((string)($b['message'] ?? ''), 2000);
+        $notifType = strtolower(trim((string)($b['notification_type'] ?? 'announcement')));
+        $destUrl = trim((string)($b['destination_url'] ?? ''));
+        $idemKey = preg_replace('/[^a-zA-Z0-9_\-:]/', '', (string)($b['idempotency_key'] ?? ''));
+
+        if ($title === '' || $message === '') {
+            Response::error('Notification title and message are required.', 422);
+        }
+        if ($targetType === 'selected' && ($targetUserId === null || $targetUserId <= 0)) {
+            Response::error('Select a valid recipient user.', 422);
+        }
+
+        $eventKey = $idemKey !== ''
+            ? ('admin_req:' . (int)$admin['id'] . ':' . substr($idemKey, 0, 80))
+            : '';
+
+        try {
+            $result = NotificationService::dispatchCampaign([
+                'title' => $title,
+                'message' => $message,
+                'notification_type' => $notifType,
+                'destination_url' => $destUrl,
+                'source' => 'admin_manual',
+                'target_type' => $targetType,
+                'target_user_id' => $targetUserId,
+                'event_key' => $eventKey,
+                'created_by' => (int)$admin['id'],
+            ]);
+        } catch (InvalidArgumentException $e) {
+            Response::error($e->getMessage(), 422);
+        }
+
+        if (!empty($result['duplicate'])) {
+            Response::error('Duplicate notification submission prevented. This notification was already dispatched.', 409, 'DUPLICATE_NOTIFICATION');
+        }
+
+        $camp = $result['campaign'];
+        AuditLogger::log((int)$admin['id'], $admin['role_slug'], 'admin_notification_sent', 'notification_campaign', (string)$camp['uuid'], [
+            'target_type' => $targetType,
+            'target_user_id' => $targetUserId,
+            'in_app_sent' => (int)($camp['in_app_sent'] ?? 0),
+            'push_sent' => (int)($camp['push_sent'] ?? 0),
+        ]);
+        Response::success($camp, 'Notification dispatched.', 201);
+    }
+
+    if ($route === 'admin/notifications/retry-queue' && $method === 'POST') {
+        $stats = NotificationService::processPushQueue(100);
+        AuditLogger::log((int)$admin['id'], $admin['role_slug'], 'admin_push_queue_retried', 'push_queue', null, $stats);
+        Response::success($stats, 'Push delivery queue processed.');
+    }
+
+    if ($route === 'admin/notifications/vapid-generate' && $method === 'POST') {
+        SchemaHelper::ensureNotificationsSchema();
+        $pub = WebPushService::generateAndStoreVapidKeys();
+        AuditLogger::log((int)$admin['id'], $admin['role_slug'], 'admin_vapid_generated', 'web_push', 'vapid');
+        Response::success($pub, 'Server VAPID keypair generated securely.');
     }
 
     return false;

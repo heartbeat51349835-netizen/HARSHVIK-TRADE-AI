@@ -49,6 +49,7 @@ const HVAdmin = {
       markets: () => this.renderMarkets(),
       prompts: () => this.renderPrompts(),
       signals: () => this.renderSignalsAdmin(),
+      notifications: () => this.renderNotificationsAdmin(),
       'access-control': () => this.renderAccessControl(),
       users: () => this.renderUsers(),
       monetization: () => this.renderMonetization(),
@@ -1198,7 +1199,7 @@ const HVAdmin = {
                   <td><span class="hv-badge ${s.status === 'approved' ? 'hv-badge-bullish' : 'hv-badge-warning'}">${HVApi.escapeHtml(s.status)}</span></td>
                   <td>
                     <select class="hv-select" style="padding:4px 8px; font-size:12px;" onchange="HVApi.patch('admin/signals/${s.uuid}', { trade_status: this.value }).then(()=>{ HVApi.toast('Lifecycle updated','success'); HVAdmin.renderSignalsAdmin(); })">
-                      ${[['active', 'LIVE'], ['closed', 'CLOSED'], ['stopped_out', 'INVALIDATED'], ['expired', 'EXPIRED']].map(([val, lbl]) => `<option value="${val}" ${s.trade_status === val ? 'selected' : ''}>${lbl}</option>`).join('')}
+                      ${[['active', 'LIVE'], ['target_hit', 'TARGET HIT'], ['closed', 'CLOSED'], ['stopped_out', 'INVALIDATED'], ['cancelled', 'CANCELLED'], ['expired', 'EXPIRED']].map(([val, lbl]) => `<option value="${val}" ${s.trade_status === val ? 'selected' : ''}>${lbl}</option>`).join('')}
                     </select>
                   </td>
                   <td style="display:flex; gap:5px; flex-wrap:wrap;">
@@ -1510,6 +1511,259 @@ const HVAdmin = {
         this.renderMarketStatus();
       } catch (err) {
         HVApi.toast(err.message, 'error');
+      }
+    });
+  },
+
+  async renderNotificationsAdmin() {
+    const main = document.getElementById('adm-main');
+    main.innerHTML = '<div class="hv-card"><div class="hv-micro-label">Loading Notification Management...</div></div>';
+    const [res, usersRes] = await Promise.all([
+      HVApi.get('admin/notifications'),
+      HVApi.get('admin/notifications/users'),
+    ]);
+
+    const d = res.data || {};
+    const sum = d.summary || {};
+    const vapid = d.vapid || {};
+    const campaigns = d.campaigns || [];
+    const failures = d.recent_push_failures || [];
+    const usersList = Array.isArray(usersRes.data) ? usersRes.data : [];
+
+    const makeIdemKey = () => `adm_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+    let draftIdemKey = makeIdemKey();
+
+    main.innerHTML = `
+      <div class="hv-flex-between" style="margin-bottom:18px; flex-wrap:wrap; gap:10px;">
+        <div>
+          <h1 style="margin:0 0 4px; font-size:24px;">Notification Management</h1>
+          <div style="color:var(--text-muted); font-size:13px;">Manual broadcasts, automatic trading signal alerts, delivery telemetry &amp; Web Push queue.</div>
+        </div>
+        <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+          <span class="hv-badge ${vapid.configured ? 'hv-badge-bullish' : 'hv-badge-warning'}">
+            Web Push VAPID: ${vapid.configured ? ('READY (' + HVApi.escapeHtml(String(vapid.source || '').toUpperCase()) + ')') : 'NOT CONFIGURED'}
+          </span>
+          ${!vapid.configured ? `<button type="button" id="adm-gen-vapid-btn" class="btn btn-primary btn-sm">Generate VAPID Keys</button>` : ''}
+          <button type="button" id="adm-retry-queue-btn" class="btn btn-secondary btn-sm">Process Retry Queue (${sum.pending_queue || 0})</button>
+        </div>
+      </div>
+
+      <div class="hv-grid-4" style="margin-bottom:18px;">
+        <div class="hv-card hv-card-compact"><div class="hv-micro-label">Campaigns Dispatched</div><div class="hv-metric-value">${sum.total_campaigns || 0}</div><div style="font-size:11px; color:var(--text-muted);">Manual + Signal Auto-Alerts</div></div>
+        <div class="hv-card hv-card-compact"><div class="hv-micro-label">In-App Delivered</div><div class="hv-metric-value" style="color:var(--bullish);">${sum.total_in_app_sent || 0}</div><div style="font-size:11px; color:var(--text-muted);">Active users: ${sum.active_users || 0}</div></div>
+        <div class="hv-card hv-card-compact"><div class="hv-micro-label">Browser Push Sent</div><div class="hv-metric-value">${sum.total_push_sent || 0}</div><div style="font-size:11px; color:var(--text-muted);">Active devices: ${sum.active_subscriptions || 0}</div></div>
+        <div class="hv-card hv-card-compact"><div class="hv-micro-label">Push Failed / Expired</div><div class="hv-metric-value" style="color:${(sum.total_push_failed || 0) > 0 ? 'var(--bearish)' : 'var(--text-primary)'};">${sum.total_push_failed || 0} / ${sum.total_push_expired || 0}</div><div style="font-size:11px; color:var(--text-muted);">Queue waiting: ${sum.pending_queue || 0}</div></div>
+      </div>
+
+      <div class="hv-card" style="margin-bottom:18px;">
+        <div class="hv-flex-between" style="margin-bottom:12px; flex-wrap:wrap; gap:8px;">
+          <h3 style="margin:0;">Manual Notification Composer</h3>
+          <span class="hv-micro-label">Protected by duplicate-prevention &amp; CSRF</span>
+        </div>
+        <form id="adm-notif-form" style="display:flex; flex-direction:column; gap:12px;">
+          <div class="hv-grid-3">
+            <div class="hv-field">
+              <label class="hv-micro-label" for="anf-target">Recipients</label>
+              <select id="anf-target" class="hv-select">
+                <option value="all">All Registered Users (${sum.active_users || 0})</option>
+                <option value="selected">Selected User</option>
+              </select>
+            </div>
+            <div class="hv-field">
+              <label class="hv-micro-label" for="anf-type">Notification Type</label>
+              <select id="anf-type" class="hv-select">
+                <option value="announcement">Announcement</option>
+                <option value="system">System Notice</option>
+                <option value="signal">Signal Alert</option>
+                <option value="signal_update">Trading Update</option>
+                <option value="alert">Market Alert</option>
+              </select>
+            </div>
+            <div class="hv-field">
+              <label class="hv-micro-label" for="anf-url">Destination URL (Optional)</label>
+              <input id="anf-url" class="hv-input" maxlength="255" placeholder="e.g. /dashboard/#signals or /dashboard/#analyzer" />
+            </div>
+          </div>
+
+          <div id="anf-user-wrap" style="display:none; padding:10px; background:var(--bg-canvas); border:1px solid var(--border-subtle); border-radius:6px;">
+            <div class="hv-grid-2">
+              <div class="hv-field">
+                <label class="hv-micro-label" for="anf-user-search">Filter Recipient User</label>
+                <input id="anf-user-search" class="hv-input" placeholder="Search by name, email, phone, or ID..." />
+              </div>
+              <div class="hv-field">
+                <label class="hv-micro-label" for="anf-user-id">Select Registered User</label>
+                <select id="anf-user-id" class="hv-select">
+                  ${usersList.map(u => `<option value="${Number(u.id)}">#${Number(u.id)} &mdash; ${HVApi.escapeHtml(u.full_name || 'User')} (${HVApi.escapeHtml(u.email || u.phone_e164 || 'No contact')})</option>`).join('') || '<option value="">No active users found</option>'}
+                </select>
+              </div>
+            </div>
+          </div>
+
+          <div class="hv-field">
+            <label class="hv-micro-label" for="anf-title">Notification Title</label>
+            <input id="anf-title" class="hv-input" maxlength="160" placeholder="e.g. London Session Risk Briefing" required />
+          </div>
+
+          <div class="hv-field">
+            <label class="hv-micro-label" for="anf-message">Message Body</label>
+            <textarea id="anf-message" class="hv-textarea" rows="3" maxlength="2000" placeholder="Write concise notification details..." required></textarea>
+          </div>
+
+          <div id="anf-preview-box" style="display:none; padding:12px; background:var(--bg-canvas); border:1px solid var(--border-strong); border-radius:6px;"></div>
+
+          <div style="display:flex; justify-content:flex-end; gap:8px; flex-wrap:wrap;">
+            <button type="button" id="anf-preview-btn" class="btn btn-secondary">Preview Before Sending</button>
+            <button type="submit" id="anf-send-btn" class="btn btn-primary">Send Notification</button>
+          </div>
+        </form>
+      </div>
+
+      <div class="hv-card" style="margin-bottom:18px;">
+        <h3 style="margin:0 0 12px;">Notification History &amp; Delivery Status</h3>
+        <div class="hv-table-wrap"><table class="hv-table">
+          <thead><tr><th>Title &amp; Message</th><th>Source &amp; Type</th><th>Audience</th><th>In-App</th><th>Web Push</th><th>Created (UTC)</th></tr></thead>
+          <tbody>
+            ${campaigns.map(c => {
+              const aud = c.target_type === 'selected'
+                ? (`User #${c.target_user_id || '?'} (${HVApi.escapeHtml(c.target_user_name || c.target_user_email || 'Selected')})`)
+                : 'All Active Users';
+              const srcBadge = c.source === 'admin_manual' ? 'hv-badge-info' : (c.source === 'signal_published' ? 'hv-badge-bullish' : 'hv-badge-warning');
+              return `
+                <tr>
+                  <td style="max-width:340px;">
+                    <strong>${HVApi.escapeHtml(c.title)}</strong>
+                    <div style="font-size:12px; color:var(--text-secondary); margin-top:2px;">${HVApi.escapeHtml(String(c.message || '').slice(0, 140))}</div>
+                    ${c.destination_url ? `<div style="font-size:11px; color:var(--accent); margin-top:2px;">Target: ${HVApi.escapeHtml(c.destination_url)}</div>` : ''}
+                  </td>
+                  <td>
+                    <span class="hv-badge ${srcBadge}">${HVApi.escapeHtml(String(c.source || '').replace(/_/g, ' ').toUpperCase())}</span>
+                    <div style="font-size:11px; color:var(--text-muted); margin-top:3px;">Type: ${HVApi.escapeHtml(c.notification_type)}</div>
+                  </td>
+                  <td style="font-size:12px;">${aud}</td>
+                  <td class="tabular-nums" style="font-size:12px;"><strong style="color:var(--bullish);">${c.in_app_sent}</strong> / ${c.in_app_total}</td>
+                  <td class="tabular-nums" style="font-size:12px;">
+                    Sent: <strong>${c.push_sent}</strong> / ${c.push_total}
+                    <div style="font-size:11px; color:var(--text-muted);">Fail: ${c.push_failed} &bull; Exp: ${c.push_expired}</div>
+                  </td>
+                  <td class="tabular-nums" style="font-size:11.5px;">${HVApi.escapeHtml(c.created_at)}</td>
+                </tr>`;
+            }).join('') || '<tr><td colspan="6" style="color:var(--text-muted);">No notification campaigns dispatched yet.</td></tr>'}
+          </tbody>
+        </table></div>
+      </div>
+
+      ${failures.length ? `
+      <div class="hv-card">
+        <h3 style="margin:0 0 10px;">Recent Push Delivery Errors &amp; Expired Endpoints</h3>
+        <div class="hv-table-wrap"><table class="hv-table">
+          <thead><tr><th>Queue ID</th><th>Campaign</th><th>User ID</th><th>Status</th><th>HTTP</th><th>Details</th><th>Timestamp</th></tr></thead>
+          <tbody>
+            ${failures.map(f => `
+              <tr>
+                <td class="tabular-nums">${f.id}</td>
+                <td class="tabular-nums">#${f.campaign_id}</td>
+                <td class="tabular-nums">#${f.user_id}</td>
+                <td><span class="hv-badge ${f.status === 'expired' ? 'hv-badge-warning' : 'hv-badge-bearish'}">${HVApi.escapeHtml(String(f.status).toUpperCase())}</span></td>
+                <td class="tabular-nums">${f.http_status || '—'}</td>
+                <td style="font-size:12px; color:var(--text-secondary);">${HVApi.escapeHtml(f.error_message || '—')}</td>
+                <td class="tabular-nums" style="font-size:11.5px;">${HVApi.escapeHtml(f.created_at)}</td>
+              </tr>`).join('')}
+          </tbody>
+        </table></div>
+      </div>` : ''}
+    `;
+
+    const refreshIdem = () => { draftIdemKey = makeIdemKey(); };
+    ['anf-target', 'anf-type', 'anf-url', 'anf-user-id', 'anf-title', 'anf-message'].forEach(id => {
+      document.getElementById(id)?.addEventListener('input', refreshIdem);
+      document.getElementById(id)?.addEventListener('change', refreshIdem);
+    });
+
+    document.getElementById('anf-target')?.addEventListener('change', (ev) => {
+      document.getElementById('anf-user-wrap').style.display = ev.target.value === 'selected' ? 'block' : 'none';
+    });
+
+    let userDeb = null;
+    document.getElementById('anf-user-search')?.addEventListener('input', (ev) => {
+      clearTimeout(userDeb);
+      userDeb = setTimeout(async () => {
+        try {
+          const uRes = await HVApi.get('admin/notifications/users?q=' + encodeURIComponent(ev.target.value.trim()));
+          const list = Array.isArray(uRes.data) ? uRes.data : [];
+          const sel = document.getElementById('anf-user-id');
+          if (sel) {
+            sel.innerHTML = list.map(u => `<option value="${Number(u.id)}">#${Number(u.id)} &mdash; ${HVApi.escapeHtml(u.full_name || 'User')} (${HVApi.escapeHtml(u.email || u.phone_e164 || 'No contact')})</option>`).join('') || '<option value="">No matching active users</option>';
+          }
+        } catch {}
+      }, 260);
+    });
+
+    document.getElementById('anf-preview-btn')?.addEventListener('click', () => {
+      const box = document.getElementById('anf-preview-box');
+      const title = document.getElementById('anf-title').value.trim() || '(Untitled Notification)';
+      const msg = document.getElementById('anf-message').value.trim() || '(Empty message body)';
+      const type = document.getElementById('anf-type').value;
+      const target = document.getElementById('anf-target').value === 'selected'
+        ? (document.getElementById('anf-user-id').selectedOptions?.[0]?.textContent || 'Selected User')
+        : `All Registered Users (${sum.active_users || 0})`;
+      const url = document.getElementById('anf-url').value.trim();
+
+      box.style.display = 'block';
+      box.innerHTML = `
+        <div class="hv-flex-between" style="margin-bottom:6px; flex-wrap:wrap; gap:6px;">
+          <span class="hv-micro-label">Notification Preview &bull; Target: ${HVApi.escapeHtml(target)}</span>
+          <span class="hv-badge hv-badge-info">${HVApi.escapeHtml(type.replace(/_/g, ' ').toUpperCase())}</span>
+        </div>
+        <strong style="display:block; font-size:14px; margin-bottom:4px;">${HVApi.escapeHtml(title)}</strong>
+        <div style="font-size:13px; color:var(--text-secondary); white-space:pre-wrap;">${HVApi.escapeHtml(msg)}</div>
+        ${url ? `<div style="font-size:11.5px; color:var(--accent); margin-top:6px;">Destination Link: ${HVApi.escapeHtml(url)}</div>` : ''}
+      `;
+    });
+
+    document.getElementById('adm-notif-form')?.addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      const sendBtn = document.getElementById('anf-send-btn');
+      sendBtn.disabled = true;
+      sendBtn.textContent = 'Sending...';
+      try {
+        const resp = await HVApi.post('admin/notifications/send', {
+          target_type: document.getElementById('anf-target').value,
+          target_user_id: document.getElementById('anf-target').value === 'selected' ? Number(document.getElementById('anf-user-id').value) : null,
+          notification_type: document.getElementById('anf-type').value,
+          destination_url: document.getElementById('anf-url').value.trim(),
+          title: document.getElementById('anf-title').value.trim(),
+          message: document.getElementById('anf-message').value.trim(),
+          idempotency_key: draftIdemKey,
+        });
+        HVApi.toast(resp.message || 'Notification dispatched.', 'success');
+        this.renderNotificationsAdmin();
+      } catch (err) {
+        HVApi.toast(err.message || 'Unable to send notification.', 'error');
+      } finally {
+        sendBtn.disabled = false;
+        sendBtn.textContent = 'Send Notification';
+      }
+    });
+
+    document.getElementById('adm-retry-queue-btn')?.addEventListener('click', async () => {
+      try {
+        const r = await HVApi.post('admin/notifications/retry-queue', {});
+        const st = r.data || {};
+        HVApi.toast(`Queue run: ${st.processed || 0} processed (${st.sent || 0} sent, ${st.failed || 0} failed, ${st.expired || 0} expired).`, 'success');
+        this.renderNotificationsAdmin();
+      } catch (err) {
+        HVApi.toast(err.message || 'Unable to process push queue.', 'error');
+      }
+    });
+
+    document.getElementById('adm-gen-vapid-btn')?.addEventListener('click', async () => {
+      try {
+        await HVApi.post('admin/notifications/vapid-generate', {});
+        HVApi.toast('VAPID Web Push keys generated and stored securely.', 'success');
+        this.renderNotificationsAdmin();
+      } catch (err) {
+        HVApi.toast(err.message || 'Unable to generate VAPID keys.', 'error');
       }
     });
   },
