@@ -89,10 +89,13 @@ const HVDash = {
   toggleTheme() {
     const isLight = document.body.classList.toggle('hv-dash-light');
     localStorage.setItem('hv_dash_theme', isLight ? 'light' : 'dark');
-    if (this.state.currentView === 'analyzer' && document.getElementById('tv-chart-mount')) {
-      const inst = document.getElementById('an-instrument')?.value || this.state.tvSymbol || 'BTCUSD';
-      const tf = document.getElementById('an-tf')?.value || this.state.tvTf || '1H';
-      this.mountTradingViewChart(inst, tf);
+    const mountId = this.state.tvMountId;
+    if ((this.state.currentView === 'analyzer' || this.state.currentView === 'mtf') && mountId && document.getElementById(mountId)) {
+      this.mountTradingViewChart(
+        this.state.tvSymbol || 'BTCUSD',
+        this.state.tvTf || '1H',
+        { mountId, extLinkId: this.state.tvExtLinkId || 'tv-ext-link' }
+      );
     }
   },
 
@@ -814,28 +817,12 @@ const HVDash = {
       ${this.renderEntitlementBanner('ai_chart_analysis')}
 
       <!-- Dedicated Live Market Chart Section (Official Free TradingView Advanced Chart Widget) -->
-      <section class="fv-section-card" id="tv-section-card" style="margin-bottom:20px;">
-        <div class="fv-card-header" style="margin-bottom:12px;">
-          <div>
-            <h2 class="fv-card-title">Live Market Chart</h2>
-            <div style="font-size:12px; color:var(--text-muted); margin-top:2px;">Search any symbol, adjust timeframes, apply indicators, use drawing tools, or open fullscreen directly below.</div>
-          </div>
-          <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
-            ${['BTCUSD', 'ETHUSD', 'XAUUSD', 'EURUSD', 'NIFTY 50'].map(sym => `
-              <button type="button" class="fv-tv-chip ${sym === 'BTCUSD' ? 'active' : ''}" data-tv-sym="${sym}">${sym}</button>
-            `).join('')}
-            <button type="button" id="tv-fullscreen-btn" class="btn btn-secondary btn-sm" title="Fullscreen Live Chart">Fullscreen</button>
-            <button type="button" id="tv-toggle-btn" class="btn btn-ghost btn-sm">Hide Chart</button>
-          </div>
-        </div>
-        <div id="tv-chart-body">
-          <div id="tv-chart-mount" class="fv-tv-wrap"></div>
-          <div style="display:flex; justify-content:space-between; flex-wrap:wrap; gap:8px; margin-top:8px; font-size:11px; color:var(--text-muted);">
-            <span>Interactive chart powered by official free TradingView widget &bull; Syncs with your selected instrument &amp; timeframe below.</span>
-            <a id="tv-ext-link" href="https://www.tradingview.com/chart/" target="_blank" rel="noopener nofollow" style="color:var(--accent);">Open on TradingView &rarr;</a>
-          </div>
-        </div>
-      </section>
+      ${this.renderTradingViewSection({
+        prefix: 'tv',
+        subtitle: 'Search any symbol, adjust timeframes, apply indicators, use drawing tools, or open fullscreen directly below.',
+        defaultSymbol: 'BTCUSD',
+        footerNote: 'Interactive chart powered by official free TradingView widget &bull; Syncs with your selected instrument &amp; timeframe below.',
+      })}
 
       <div class="hv-card" style="margin-bottom:20px;">
         <div class="hv-micro-label" style="margin-bottom:14px;">Chart Input &amp; Analysis Parameters</div>
@@ -915,50 +902,19 @@ const HVDash = {
       iList.innerHTML = list.map(inst => `<option value="${HVApi.escapeHtml(inst)}"></option>`).join('');
       iInput.value = list[0];
     };
+    const tvCtrl = this.bindTradingViewSection({
+      prefix: 'tv',
+      instrumentInput: iInput,
+      timeframeSelect: tfSel,
+      defaultSymbol: 'BTCUSD',
+      defaultTf: tfSel.value || '1H',
+    });
     mSel.addEventListener('change', () => {
       syncInstruments();
-      this.mountTradingViewChart(iInput.value, tfSel.value);
+      tvCtrl.syncChips(iInput.value, tfSel.value);
+      this.mountTradingViewChart(iInput.value, tfSel.value, { mountId: 'tv-chart-mount', extLinkId: 'tv-ext-link' });
     });
     syncInstruments();
-
-    document.querySelectorAll('.fv-tv-chip').forEach(chip => {
-      chip.addEventListener('click', () => {
-        const sym = chip.dataset.tvSym || 'BTCUSD';
-        document.querySelectorAll('.fv-tv-chip').forEach(c => c.classList.toggle('active', c === chip));
-        iInput.value = sym;
-        this.mountTradingViewChart(sym, tfSel.value);
-      });
-    });
-
-    iInput.addEventListener('change', () => {
-      if (iInput.value.trim()) {
-        document.querySelectorAll('.fv-tv-chip').forEach(c => c.classList.toggle('active', c.dataset.tvSym === iInput.value.trim().toUpperCase()));
-        this.mountTradingViewChart(iInput.value.trim(), tfSel.value);
-      }
-    });
-    tfSel.addEventListener('change', () => {
-      this.mountTradingViewChart(iInput.value.trim() || 'BTCUSD', tfSel.value);
-    });
-
-    document.getElementById('tv-toggle-btn').addEventListener('click', () => {
-      const body = document.getElementById('tv-chart-body');
-      const btn = document.getElementById('tv-toggle-btn');
-      const hidden = body.style.display === 'none';
-      body.style.display = hidden ? 'block' : 'none';
-      btn.textContent = hidden ? 'Hide Chart' : 'Show Live Chart';
-    });
-
-    document.getElementById('tv-fullscreen-btn').addEventListener('click', () => {
-      const wrap = document.getElementById('tv-chart-mount');
-      if (!wrap) return;
-      if (document.fullscreenElement) {
-        document.exitFullscreen?.();
-      } else if (wrap.requestFullscreen) {
-        wrap.requestFullscreen().catch(() => HVApi.toast('Use the fullscreen icon inside the chart toolbar.', 'info'));
-      }
-    });
-
-    this.mountTradingViewChart('BTCUSD', tfSel.value || '1H');
 
     const fileInput = document.getElementById('an-file');
     const previewWrap = document.getElementById('an-preview-wrap');
@@ -1130,16 +1086,135 @@ const HVDash = {
     return map[String(tfCode || '1H').toUpperCase()] || '60';
   },
 
-  mountTradingViewChart(symbolRaw = 'BTCUSD', timeframeCode = '1H') {
-    const mount = document.getElementById('tv-chart-mount');
+  renderTradingViewSection(opts = {}) {
+    const prefix = opts.prefix || 'tv';
+    const subtitle = opts.subtitle || 'Search any symbol, adjust timeframes, apply indicators, use drawing tools, or open fullscreen directly below.';
+    const defaultSymbol = opts.defaultSymbol || 'BTCUSD';
+    const defaultTf = opts.defaultTf || 'D1';
+    const footerNote = opts.footerNote || 'Interactive chart powered by official free TradingView widget &bull; Syncs with your selected instrument &amp; timeframe.';
+    const symbols = ['BTCUSD', 'ETHUSD', 'XAUUSD', 'EURUSD', 'NIFTY 50'];
+    const tfBar = opts.showQuickTimeframes
+      ? `<div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center; margin-bottom:10px;">
+          <span class="hv-micro-label" style="margin-right:4px;">Quick Timeframe:</span>
+          ${['MN', 'W1', 'D1', '4H', '1H', '15M', '5M'].map(tf => `
+            <button type="button" class="fv-tv-chip ${tf === defaultTf ? 'active' : ''}" data-tv-tf="${tf}">${tf}</button>
+          `).join('')}
+        </div>`
+      : '';
+
+    return `
+      <section class="fv-section-card" id="${prefix}-section-card" style="margin-bottom:20px;">
+        <div class="fv-card-header" style="margin-bottom:12px;">
+          <div>
+            <h2 class="fv-card-title">Live Market Chart</h2>
+            <div style="font-size:12px; color:var(--text-muted); margin-top:2px;">${subtitle}</div>
+          </div>
+          <div style="display:flex; gap:6px; flex-wrap:wrap; align-items:center;">
+            ${symbols.map(sym => `
+              <button type="button" class="fv-tv-chip ${sym === defaultSymbol ? 'active' : ''}" data-tv-sym="${sym}">${sym}</button>
+            `).join('')}
+            <button type="button" id="${prefix}-fullscreen-btn" class="btn btn-secondary btn-sm" title="Fullscreen Live Chart">Fullscreen</button>
+            <button type="button" id="${prefix}-toggle-btn" class="btn btn-ghost btn-sm">Hide Chart</button>
+          </div>
+        </div>
+        ${tfBar}
+        <div id="${prefix}-chart-body">
+          <div id="${prefix}-chart-mount" class="fv-tv-wrap"></div>
+          <div style="display:flex; justify-content:space-between; flex-wrap:wrap; gap:8px; margin-top:8px; font-size:11px; color:var(--text-muted);">
+            <span>${footerNote}</span>
+            <a id="${prefix}-ext-link" href="https://www.tradingview.com/chart/" target="_blank" rel="noopener nofollow" style="color:var(--accent);">Open on TradingView &rarr;</a>
+          </div>
+        </div>
+      </section>
+    `;
+  },
+
+  bindTradingViewSection(opts = {}) {
+    const prefix = opts.prefix || 'tv';
+    const section = document.getElementById(`${prefix}-section-card`);
+    const mountId = `${prefix}-chart-mount`;
+    const extLinkId = `${prefix}-ext-link`;
+    const iInput = opts.instrumentInput;
+    const tfSel = opts.timeframeSelect;
+    let activeSym = opts.defaultSymbol || 'BTCUSD';
+    let activeTf = opts.defaultTf || (tfSel?.value || '1H');
+
+    const syncChips = (sym, tf) => {
+      if (!section) return;
+      const upperSym = String(sym || '').trim().toUpperCase();
+      const upperTf = String(tf || '').trim().toUpperCase();
+      section.querySelectorAll('[data-tv-sym]').forEach(c => c.classList.toggle('active', c.dataset.tvSym === upperSym));
+      section.querySelectorAll('[data-tv-tf]').forEach(c => c.classList.toggle('active', c.dataset.tvTf === upperTf));
+    };
+
+    const refreshChart = (sym, tf) => {
+      activeSym = sym || activeSym;
+      activeTf = tf || activeTf;
+      syncChips(activeSym, activeTf);
+      this.mountTradingViewChart(activeSym, activeTf, { mountId, extLinkId });
+    };
+
+    section?.querySelectorAll('[data-tv-sym]').forEach(chip => {
+      chip.addEventListener('click', () => {
+        const sym = chip.dataset.tvSym || 'BTCUSD';
+        if (iInput) iInput.value = sym;
+        refreshChart(sym, activeTf);
+      });
+    });
+
+    section?.querySelectorAll('[data-tv-tf]').forEach(chip => {
+      chip.addEventListener('click', () => {
+        const tf = chip.dataset.tvTf || 'D1';
+        refreshChart(iInput?.value.trim() || activeSym, tf);
+      });
+    });
+
+    iInput?.addEventListener('change', () => {
+      const val = iInput.value.trim();
+      if (val) refreshChart(val, activeTf);
+    });
+
+    tfSel?.addEventListener('change', () => {
+      refreshChart(iInput?.value.trim() || activeSym, tfSel.value);
+    });
+
+    document.getElementById(`${prefix}-toggle-btn`)?.addEventListener('click', () => {
+      const body = document.getElementById(`${prefix}-chart-body`);
+      const btn = document.getElementById(`${prefix}-toggle-btn`);
+      if (!body || !btn) return;
+      const hidden = body.style.display === 'none';
+      body.style.display = hidden ? 'block' : 'none';
+      btn.textContent = hidden ? 'Hide Chart' : 'Show Live Chart';
+    });
+
+    document.getElementById(`${prefix}-fullscreen-btn`)?.addEventListener('click', () => {
+      const wrap = document.getElementById(mountId);
+      if (!wrap) return;
+      if (document.fullscreenElement) {
+        document.exitFullscreen?.();
+      } else if (wrap.requestFullscreen) {
+        wrap.requestFullscreen().catch(() => HVApi.toast('Use the fullscreen icon inside the chart toolbar.', 'info'));
+      }
+    });
+
+    refreshChart(activeSym, activeTf);
+    return { refreshChart, syncChips };
+  },
+
+  mountTradingViewChart(symbolRaw = 'BTCUSD', timeframeCode = '1H', opts = {}) {
+    const mountId = opts.mountId || 'tv-chart-mount';
+    const extLinkId = opts.extLinkId || 'tv-ext-link';
+    const mount = document.getElementById(mountId);
     if (!mount) return;
     const tvSymbol = this.resolveTradingViewSymbol(symbolRaw);
     const tvInterval = this.resolveTradingViewInterval(timeframeCode);
     const isLight = document.body.classList.contains('hv-dash-light');
     this.state.tvSymbol = symbolRaw;
     this.state.tvTf = timeframeCode;
+    this.state.tvMountId = mountId;
+    this.state.tvExtLinkId = extLinkId;
 
-    const extLink = document.getElementById('tv-ext-link');
+    const extLink = document.getElementById(extLinkId);
     if (extLink) {
       extLink.href = `https://www.tradingview.com/chart/?symbol=${encodeURIComponent(tvSymbol)}`;
     }
@@ -1609,11 +1684,21 @@ const HVDash = {
       </div>
       ${this.renderEntitlementBanner('multi_timeframe_analysis')}
 
+      <!-- Dedicated Live Market Chart Section Inside Multi-Timeframe Analysis -->
+      ${this.renderTradingViewSection({
+        prefix: 'mtf-tv',
+        subtitle: 'Inspect higher-to-lower timeframe market structure with live symbol search, indicators, drawing tools, and quick timeframe switching.',
+        defaultSymbol: 'EURUSD',
+        showQuickTimeframes: true,
+        defaultTf: 'D1',
+        footerNote: 'Interactive chart powered by official free TradingView widget &bull; Syncs with your selected instrument &amp; MTF timeframe shortcuts below.',
+      })}
+
       <div class="hv-card" style="margin-bottom:20px;">
         <form id="mtf-form" style="display:flex; flex-direction:column; gap:14px;">
           <div class="hv-grid-2">
-            <div class="hv-field"><label class="hv-micro-label">Market</label><select id="mtf-market" class="hv-select">${markets.map(m => `<option value="${HVApi.escapeHtml(m.market_code)}">${HVApi.escapeHtml(m.market_name)}</option>`).join('')}</select></div>
-            <div class="hv-field"><label class="hv-micro-label">Instrument</label><input id="mtf-inst" class="hv-input" value="EURUSD" required /></div>
+            <div class="hv-field"><label class="hv-micro-label" for="mtf-market">Market</label><select id="mtf-market" class="hv-select">${markets.map(m => `<option value="${HVApi.escapeHtml(m.market_code)}">${HVApi.escapeHtml(m.market_name)}</option>`).join('')}</select></div>
+            <div class="hv-field"><label class="hv-micro-label" for="mtf-inst">Instrument</label><input id="mtf-inst" list="mtf-inst-list" class="hv-input" value="EURUSD" required /><datalist id="mtf-inst-list"></datalist></div>
           </div>
           <div id="mtf-rows" class="hv-grid-3">
             ${['D1', '4H', '1H', '15M', '5M'].map((defTf, idx) => `
@@ -1634,12 +1719,41 @@ const HVDash = {
       <div id="mtf-output"></div>
     `;
 
+    const mtfMarketSel = document.getElementById('mtf-market');
+    const mtfInstInput = document.getElementById('mtf-inst');
+    const mtfInstList = document.getElementById('mtf-inst-list');
+    const mtfFirstTf = document.querySelector('#mtf-rows .mtf-tf');
+
+    const syncMtfInstruments = () => {
+      const m = markets.find(x => x.market_code === mtfMarketSel.value);
+      const list = m && Array.isArray(m.instruments) && m.instruments.length ? m.instruments : ['EURUSD'];
+      if (mtfInstList) {
+        mtfInstList.innerHTML = list.map(inst => `<option value="${HVApi.escapeHtml(inst)}"></option>`).join('');
+      }
+      mtfInstInput.value = list[0];
+    };
+
+    syncMtfInstruments();
+    const mtfTvCtrl = this.bindTradingViewSection({
+      prefix: 'mtf-tv',
+      instrumentInput: mtfInstInput,
+      timeframeSelect: mtfFirstTf,
+      defaultSymbol: mtfInstInput.value || 'EURUSD',
+      defaultTf: mtfFirstTf?.value || 'D1',
+    });
+
+    mtfMarketSel.addEventListener('change', () => {
+      syncMtfInstruments();
+      mtfTvCtrl.refreshChart(mtfInstInput.value, mtfFirstTf?.value || 'D1');
+    });
+
     const applyPreset = (arr, btnId) => {
       document.querySelectorAll('#mtf-rows .mtf-tf').forEach((sel, i) => {
         if (arr[i] && tfs.includes(arr[i])) sel.value = arr[i];
       });
       document.getElementById('mtf-pre-intraday').classList.toggle('active', btnId === 'mtf-pre-intraday');
       document.getElementById('mtf-pre-swing').classList.toggle('active', btnId === 'mtf-pre-swing');
+      mtfTvCtrl.refreshChart(mtfInstInput.value.trim() || 'EURUSD', arr[0] || 'D1');
     };
     document.getElementById('mtf-pre-intraday').addEventListener('click', () => applyPreset(['D1', '4H', '1H', '15M', '5M'], 'mtf-pre-intraday'));
     document.getElementById('mtf-pre-swing').addEventListener('click', () => applyPreset(['MN', 'W1', 'D1', '4H', '1H'], 'mtf-pre-swing'));
